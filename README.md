@@ -5,6 +5,7 @@
 It lets you edit stages and the game's shared terrain structures, place objects, adjust void-warp rules, and export an edited ROM or a full-resolution level image.
 
 **Tutorial:** [manekii.net/psychofox](https://manekii.net/psychofox)
+**Installation:** [INSTALL.md](INSTALL.md)
 
 <img src="assets/pfoxedit1.png" alt="Level editor" width="600">
 <img src="assets/pfoxedit2.png" alt="Structure editor" width="600">
