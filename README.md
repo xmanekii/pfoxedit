@@ -1,0 +1,81 @@
+# pfoxedit
+
+**pfoxedit** is a graphical level editor for **Psycho Fox** on the Sega Master System, using Python and PyQt6.
+
+It lets you edit stages and the game's shared terrain structures, place objects, adjust void-warp rules, and export an edited ROM or a full-resolution level image.
+
+**Tutorial:** [manekii.net/psychofox](https://manekii.net/psychofox)
+
+![pfoxedit screenshot1](assets/pfoxedit1.png)
+![pfoxedit screenshot2](assets/pfoxedit2.png)
+
+## Getting started
+
+You will need:
+
+- **Python 3.11 or newer**, with a working graphical desktop.
+- **PyQt6 and Pillow**, installed from `requirements.txt` into a Python virtual environment.
+- Your own **headerless 256 KiB Psycho Fox ROM** (`.sms` or `.bin`).
+
+**See [INSTALL.md](INSTALL.md) for manual setup instructions for Arch Linux, Debian, and Windows**.
+
+Once the dependencies are installed, launch `pfoxedit.py` from the extracted source directory. A file picker opens if you do not specify a ROM. Alternatively, supply a file using `--rom`:
+
+```sh
+python pfoxedit.py --rom "/path/to/Psycho Fox.sms"
+```
+
+Use the virtual environment's Python executable instead of `python` if you haven't activated the environment (as shown in `INSTALL.md`).
+
+## Features
+
+- **Level editing:** paint screens into stage layouts, place supported enemies and event objects, change egg contents, and edit existing warp exits.
+- **Structure editing:** browse and paint the shared Screens, Halfscreens, Quarterscreens, Strips, Metatiles and 8×8 tiles belonging to the game's three terrain banks. Editing a shared definition changes every occurrence of it in that bank.
+- **Navigation and previews:** structure history with Back/Forward, selectable tilesheets and ROM-derived pixel-art previews.
+- **Warp destination rules:** edit the global thresholds and destination offset.
+- **Export:** save edited ROMs or generate pixel-accurate PNG images of entire levels.
+
+### Main controls
+
+| Action | Control |
+| --- | --- |
+| Switch to Levels | **Alt+A** |
+| Switch to Structures | **Alt+S** |
+| Paint a selected screen in Levels | **Ctrl+click** a level position |
+| Paint a selected child in Structures | **Ctrl+click** a subdivision |
+| Open a definition from a canvas | **Double-click** without Ctrl |
+| Move an existing enemy or event | **Drag** the object in Levels |
+| Select or inspect | **Single-click** |
+| Navigate structure history | **Alt+Left** / **Alt+Right** |
+| Undo / redo | **Ctrl+Z** / **Ctrl+Y** |
+| Pan the level view | **Right- or middle-button drag** |
+| Zoom the level view | **Ctrl+mouse wheel** |
+
+## Editing notes and limitations
+
+**Screens and structures.** Screen and substructure IDs are the game's original bank-local, 8-bit references. Structure changes are shared, not independent copies. The bank selector maps Bank 5 to worlds 1–2, Bank 6 to worlds 3, 4 and 6, and Bank 7 to worlds 5, 7 and warp layouts.
+
+**Eggs and voids.** Egg editing changes the contents assigned to an egg column. A hidden-void entrance is created from **two horizontally adjacent special metatiles `$19`** in Structures.
+
+**Events and bosses.** Certain enemy/event placements have game-engine restrictions. **Boss placement is currently experimental**; bosses placed arbitrarily (i.e. not in their original location) generally break the game.
+
+**ROM data.** ROM edits operate within the game's existing data structures. Some object-list edits may relocate or repack records within known available ROM space, with confirmation. See **Data allocation** in the editor for the technical details.
+
+**Graphics.** Game graphics are read-only. Sprite previews come from the user-provided ROM and the included `object_sprites.json` recipes; some objects have no identified sprite artwork. This is not a sprite or tileset graphics editor.
+
+### Level screenshot export
+
+**File → Export level screenshot…** writes a native-resolution PNG of the selected level.
+
+## Development and testing
+
+The project uses PyQt6 for the interface, Pillow for image handling, and Python modules for the ROM editor and terrain decoder. The main entry point is `pfoxedit.py`; regression tests are in `tests/`.
+
+To run the tests after setting up the virtual environment, install `pytest` into that environment and run:
+
+```sh
+python -m pip install pytest
+python -m pytest -q
+```
+Use your environment's Python path in place of `python` if necessary. Some integration tests need a ROM supplied through the `PSYCHO_FOX_ROM` environment variable. 
+

@@ -1,0 +1,36 @@
+"""Pixel-art aspect-ratio and snapping tests run without Qt."""
+from PIL import Image
+from gui_geometry import fit_nearest,thumbnail_letterbox,snap_for_tool
+
+
+def test_strip_aspect_ratio_is_preserved():
+    image=Image.new('RGB',(16,112),(255,100,50))
+    thumb=thumbnail_letterbox(image,76,68)
+    # Old editor distorted 16×112 into 76×68; the new strip is 9×68.
+    assert thumb.size==(76,68)
+    assert thumb.getpixel((0,0))==(28,28,28)
+    child=fit_nearest(image,76,68)
+    assert child.size==(9,68)
+    assert child.getpixel((0,0))==(255,100,50)
+
+
+def test_tile_16_upscales_with_nearest_neighbor():
+    im=Image.new('RGBA',(16,16))
+    im.putpixel((0,0),(255,0,0,255))
+    out=fit_nearest(im,72,72)
+    assert out.size==(64,64)
+    assert out.getpixel((0,0))==(255,0,0,255)
+    assert out.getpixel((3,3))==(255,0,0,255)
+    assert out.getpixel((4,4))==(0,0,0,0)
+
+
+def test_screen_ratio_retained():
+    im=Image.new('RGB',(256,224),(3,5,7))
+    assert fit_nearest(im,128,112).size==(128,112)
+
+
+def test_sprite_snapping():
+    assert snap_for_tool('Enemy',543,609)==(528,608)
+    assert snap_for_tool('Event',32,222)==(32,208)
+    assert snap_for_tool('Egg',400,500)==(400,496)
+    assert snap_for_tool('Screen',544,609)==(512,448)

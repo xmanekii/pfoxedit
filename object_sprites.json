@@ -1,0 +1,673 @@
+{
+  "version": 2,
+  "description": "Global ROM-linked object recipes (user supplied enemy and item recipes)",
+  "recipes": {
+    "enemy:00": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 3,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 184,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 185,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 186,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 187,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 2,
+          "tile": 182,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 2,
+          "tile": 197,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "enemy:01": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 188,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 189,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 190,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 191,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "enemy:02": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 200,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 201,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 202,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 203,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "enemy:03": {
+      "tilesheet": "3",
+      "cols": 2,
+      "rows": 3,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 198,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 199,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 208,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 209,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 2,
+          "tile": 210,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 2,
+          "tile": 211,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "enemy:04": {
+      "tilesheet": "2",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 244,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 245,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 246,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 247,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "enemy:05": {
+      "tilesheet": "4",
+      "cols": 2,
+      "rows": 4,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 224,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 225,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 226,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 227,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 2,
+          "tile": 228,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 2,
+          "tile": 229,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 3,
+          "tile": 321,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 3,
+          "tile": 321,
+          "flip_x": true,
+          "flip_y": false
+        }
+      ]
+    },
+    "enemy:06": {
+      "tilesheet": "2",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 224,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 225,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 226,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 227,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "enemy:07": {
+      "tilesheet": "4",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 176,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 177,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 178,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 179,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "egg:00": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 8,
+      "anchor_y": 16,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 96,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 97,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 98,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 99,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "egg:01": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 8,
+      "anchor_y": 16,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 164,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 165,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 166,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 167,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "egg:02": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 8,
+      "anchor_y": 16,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 168,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 169,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 170,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 171,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "egg:03": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 8,
+      "anchor_y": 16,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 172,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 173,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 174,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 175,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "egg:04": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 2,
+      "anchor_x": 8,
+      "anchor_y": 16,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 136,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 137,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 138,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 139,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "egg:05": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 4,
+      "anchor_x": 8,
+      "anchor_y": 32,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 0,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 1,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 2,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 3,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 2,
+          "tile": 8,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 2,
+          "tile": 9,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 3,
+          "tile": 10,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 3,
+          "tile": 11,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    },
+    "fox": {
+      "tilesheet": "1",
+      "cols": 2,
+      "rows": 4,
+      "anchor_x": 0,
+      "anchor_y": 0,
+      "pieces": [
+        {
+          "col": 0,
+          "row": 0,
+          "tile": 0,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 0,
+          "tile": 1,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 1,
+          "tile": 2,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 1,
+          "tile": 3,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 2,
+          "tile": 8,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 2,
+          "tile": 9,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 0,
+          "row": 3,
+          "tile": 10,
+          "flip_x": false,
+          "flip_y": false
+        },
+        {
+          "col": 1,
+          "row": 3,
+          "tile": 11,
+          "flip_x": false,
+          "flip_y": false
+        }
+      ]
+    }
+  }
+}
