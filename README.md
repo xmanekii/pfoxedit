@@ -6,8 +6,8 @@ It lets you edit stages and the game's shared terrain structures, place objects,
 
 **Tutorial:** [manekii.net/psychofox](https://manekii.net/psychofox)
 
-![pfoxedit screenshot1](assets/pfoxedit1.png)
-![pfoxedit screenshot2](assets/pfoxedit2.png)
+<img src="assets/pfoxedit1.png" alt="Level editor" width="600">
+<img src="assets/pfoxedit2.png" alt="Structure editor" width="600">
 
 ## Getting started
 
