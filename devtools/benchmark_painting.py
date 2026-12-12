@@ -1,7 +1,6 @@
-"""Benchmark core painting and cached artwork with a non-playable fixture.
+"""Benchmark screen/structure editing and artwork-cache retrieval.
 
-Run from the project directory with ``python devtools/benchmark_painting.py``.
-These are non-GUI, CPU-only measurements, not Qt responsiveness timings.
+Measures CPU-side operations; GUI event and paint latency are excluded.
 """
 from __future__ import annotations
 
@@ -13,8 +12,8 @@ from time import perf_counter
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from devtools.synthetic_rom import synthetic_rom
-from editor_core import EditorDocument
-from structure_library import LibraryRenderer
+from pfox.rom.editor_core import EditorDocument
+from pfox.rom.structure_library import LibraryRenderer
 
 
 def measure(label, action, repetitions=25):

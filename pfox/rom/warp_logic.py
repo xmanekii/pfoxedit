@@ -86,9 +86,7 @@ def validate_settings(thresholds,base,*,strict_targets=False):
         raise WarpLogicError('Thresholds must be in ascending order (equal values are allowed)')
     if not 0<=int(base)<=0xFF:
         raise WarpLogicError('Warp index offset must be a byte ($00–$FF)')
-    # All ROM-defined layouts are $00-$1C. The game itself accepts normal
-    # stage destinations, confirmed by user testing in Gearsystem. Do not
-    # accept indices pointing past the original 29 level descriptors.
+    # Both normal stages and warp layouts are valid; indices above $1C are not.
     computed=[(level,destination(level,thresholds,int(base)))
               for level in range(NORMAL_LEVELS)]
     bad=[(level,target) for level,target in computed if target>WARP_LAST]

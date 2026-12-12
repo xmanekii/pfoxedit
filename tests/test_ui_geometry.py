@@ -1,11 +1,11 @@
-"""Pure geometric/palette rules for the adaptive editor controls."""
+"""Gallery and preview geometry tests."""
 from pathlib import Path
 import sys
 HERE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(HERE))
-from preview_geometry import auto_fit_zoom
-from level_screen_gallery import present_screen_counts,screen_palette_ids
-from editor_core import EditorDocument
+from pfox.support.preview_geometry import auto_fit_zoom
+from pfox.support.level_screen_gallery import present_screen_counts,screen_palette_ids
+from pfox.rom.editor_core import EditorDocument
 ROM=Path('/mnt/data/Psycho Fox.sms')
 
 
@@ -24,8 +24,7 @@ def test_auto_fit_uses_all_available_space_without_discrete_zoom_jumps():
 def test_auto_fit_scales_smoothly_near_resizing_thresholds():
     from pytest import approx
 
-    # The previous halving logic dropped a 256x224 image abruptly from 2x
-    # to 1x just below a 456px-tall viewport. Continuous fit leaves no gap.
+    # Constrained viewports scale continuously without leaving large margins.
     assert auto_fit_zoom((256, 224), (700, 456), 2) == 2
     assert auto_fit_zoom((256, 224), (700, 455), 2) == approx(447 / 224)
     for viewport in ((330, 310), (330, 190), (290, 115)):

@@ -1,9 +1,9 @@
-"""Regression checks: no unapproved relocations or hidden terrain edits."""
+"""Edit planning, relocation guards, and egg-contents tests."""
 from pathlib import Path
 import os,pytest
-from editor_core import EditorDocument, EditError, checksum
-from overlays import parse_level,egg_tiles_for_level
-from structure_library import LibraryIndex
+from pfox.rom.editor_core import EditorDocument, EditError, checksum
+from pfox.rom.overlays import parse_level,egg_tiles_for_level
+from pfox.rom.structure_library import LibraryIndex
 
 ROOT=Path(__file__).resolve().parents[1]
 ROM=Path(os.environ.get('PSYCHO_FOX_ROM',str(ROOT/'Psycho Fox.sms' if (ROOT/'Psycho Fox.sms').exists() else '/mnt/data/Psycho Fox.sms')))

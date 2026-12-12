@@ -1,7 +1,4 @@
-"""Optional offscreen Qt smoke tests. Requires PyQt6 and a valid ROM file.
-
-Set QT_QPA_PLATFORM=offscreen on a headless Linux machine.
-"""
+"""Offscreen GUI smoke tests using a valid game ROM."""
 from pathlib import Path
 import sys,os
 import pytest
@@ -10,8 +7,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 qt=pytest.importorskip('PyQt6.QtWidgets')
 from PyQt6 import QtWidgets
-from qt_theme import use_theme
-from qt_app import MainWindow
+from pfox.gui.qt_theme import use_theme
+from pfox.gui.qt_app import MainWindow
 ROM=Path(os.environ.get('PSYCHO_FOX_ROM',
     str(ROOT/'Psycho Fox.sms' if (ROOT/'Psycho Fox.sms').exists() else '/mnt/data/Psycho Fox.sms')))
 if not ROM.exists():pytest.skip('Set PSYCHO_FOX_ROM',allow_module_level=True)
@@ -36,7 +33,6 @@ def test_editor_window_and_structure_navigation():
     w.document.paint_screen(0,0,2,1)
     w.changed()
     assert w.document.dirty
-    # Suppress confirmation while closing test window.
     w.document.undo()
     w.close()
 
@@ -82,7 +78,7 @@ def test_new_palette_cursor_and_navigation_when_qt_is_installed():
     assert pane.brush_gallery.count()==len(set(idx.children(pane.bank,'Screen',pane.id)))
     pane.only_here.setChecked(False)
     # Reflow of the visible icon grid follows viewport width.
-    from brush_gallery_logic import grid_columns
+    from pfox.support.brush_gallery_logic import grid_columns
     pane.brush_gallery.resize(410,300)
     app.processEvents()
     _cols,cell=grid_columns(max(1,pane.brush_gallery.viewport().width()-9))

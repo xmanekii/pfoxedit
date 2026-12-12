@@ -1,13 +1,9 @@
-"""Decode per-level gameplay records directly from the supplied ROM.
+"""Decode gameplay records and derived markers from ROM data.
 
-These are read-only overlays, NOT sprite/collision boxes. In particular:
-- enemy Y and event-object Y are decoded as game coordinates, then mapped
-  from three 256-unit vertical bands onto the atlas's 224px-high bands;
-- egg contents have X but NO Y (the egg artwork lives in background terrain);
-- hidden warp entrances are PAIRS of terrain metatiles, not separate events;
-- Fox's initial spawn marker is derived from the level-start routine;
-- unusual enemy vertical bands are flagged and never silently placed.
-Raw bytes and source offsets are exposed for independent verification.
+Enemy/event Y coordinates use 256-unit game bands mapped onto 224-pixel atlas
+bands. Egg contents store X alone; entrance markers derive from adjacent void
+metatiles; Fox's initial position derives from the level-start routine.
+Records retain their raw bytes and offsets for inspection.
 """
 from dataclasses import dataclass, replace
 
@@ -76,7 +72,7 @@ def warp_layout_for_stage(rom: bytes, stage_index: int) -> int:
     The offset is editable in Game Data, so it must not be hardcoded to $15.
     The ROM comparison loop stops at the first threshold not yet reached.
     """
-    from warp_logic import read_warp_settings, destination
+    from pfox.rom.warp_logic import read_warp_settings, destination
     thresholds,base=read_warp_settings(rom)
     return destination(stage_index,thresholds,base)
 
@@ -242,25 +238,22 @@ def _find_hidden_warp_entrances(model) -> list[Record]:
         meta_addr=model.metatile_table+0x19*8
         raw_definition=model.read_bank(meta_addr,8)
         target=warp_layout_for_stage(model.rom, model.current_level)
-        from warp_logic import read_warp_settings, destination_name
+        from pfox.rom.warp_logic import read_warp_settings, destination_name
         thresholds,warp_base=read_warp_settings(model.rom)
         name=f'Void entrance → {destination_name(target)} [${target:02X}]'
         if 0x15 <= target <= 0x1C:
-            # Only the eight dedicated warp layouts have exit-pointer lists.
             targets=warp_exit_targets(model.rom,target)
             exit_names=', '.join(normal_stage_label(v) for v in targets)
             destination_details=(
                 f'ENTERS WARP LAYOUT: {destination_name(target)} [${target:02X}]\n'
                 f'Exit destinations within that layout: {exit_names}\n')
         elif 0 <= target < 0x15:
-            # A normal destination starts the stage directly; it has no
-            # warp-layout exit list to read. The game supports this transition.
+            # Normal stages have no warp-exit pointer list.
             destination_details=(
                 f'ENTERS NORMAL LEVEL: {normal_stage_label(target)} [${target:02X}]\n'
                 'The normal stage is the destination; no warp-layout exit table applies.\n')
         else:
-            # Unrecognised external hacks should be inspectable without
-            # crashing the GUI. Writing such destinations is prohibited.
+            # Preserve unknown destinations for inspection; edits remain validated.
             destination_details=(
                 f'UNDEFINED DESTINATION: ${target:02X}\n'
                 'No ROM-defined level descriptor exists for this index.\n')

@@ -1,25 +1,25 @@
-#!/usr/bin/env python3
-"""Application composition, menus, document coordination and startup."""
+"""Main window, document lifecycle, and application startup."""
 from __future__ import annotations
 import sys
 from pathlib import Path
 
 from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 
-from editor_core import EditorDocument, EditError
-from structure import LEVELS
-from structure_library import LibraryRenderer
-from qt_graphics import ObjectSprites
-from qt_theme import use_theme
-from level_screenshot import compose_level_screenshot
+from pfox.rom.editor_core import EditorDocument, EditError
+from pfox.rom.structure import LEVELS
+from pfox.rom.structure_library import LibraryRenderer
+from pfox.gui.qt_graphics import ObjectSprites
+from pfox.gui.qt_theme import use_theme
+from pfox.rom.level_screenshot import compose_level_screenshot
 
-APP_DIR=Path(__file__).resolve().parent
-APP_VERSION='1.0.0'
+APP_DIR=Path(__file__).resolve().parents[2]
+APP_VERSION='1.0.1'
+REPOSITORY_URL='https://github.com/xmanekii/pfoxedit/'
 TUTORIAL_URL='https://manekii.net/psychofox'
 
 
 def application_icon():
-    """Native-resolution icon assets; no smoothing of the 16px pixel art."""
+    """Load application icons at their native pixel sizes."""
     icon=G.QIcon()
     for size in (16,32,48,64,96,128,256,512):
         icon.addFile(str(APP_DIR/'assets'/f'icon_{size}.png'),C.QSize(size,size))
@@ -27,9 +27,9 @@ def application_icon():
 
 
 
-from ui_levels import LevelPanel
-from ui_structures import StructuresPanel
-from ui_data import GameDataPanel, AllocationPanel
+from pfox.gui.ui_levels import LevelPanel
+from pfox.gui.ui_structures import StructuresPanel
+from pfox.gui.ui_data import GameDataPanel, AllocationPanel
 
 class MainWindow(W.QMainWindow):
     def __init__(self,rom_path:Path):
@@ -56,8 +56,6 @@ class MainWindow(W.QMainWindow):
         self.tabs.addTab(self.game_data_panel,'Warp Data')
         self.allocation_panel=AllocationPanel(self)
         self.tabs.addTab(self.allocation_panel,'Data allocation')
-        # Browser-style app-level navigation shortcuts. Alt+S and Alt+A work
-        # wherever keyboard focus is inside the main window, including inputs.
         self.level_shortcut=G.QShortcut(G.QKeySequence('Alt+A'),self)
         self.level_shortcut.activated.connect(lambda:self.tabs.setCurrentWidget(self.level_panel))
         self.structures_shortcut=G.QShortcut(G.QKeySequence('Alt+S'),self)
@@ -119,8 +117,7 @@ class MainWindow(W.QMainWindow):
         self._index_revision=-1
         self._renderer_cache=None
         self._renderer_revision=-1
-        # No artwork or widget thumbnail from the previous cartridge may be
-        # reused, even if Python eventually recycles the document object ID.
+        # Thumbnail caches belong to the loaded ROM, not the main window.
         self.level_panel._screen_icons.clear()
         self.level_panel._screen_icon_versions.clear()
         self.level_panel._screen_icons_key=None
@@ -146,7 +143,7 @@ class MainWindow(W.QMainWindow):
         if name:self.open_rom(Path(name))
 
     def perform_edit(self,method_name,*args,**kwargs):
-        """No relocation or copy-on-write allocation without affirmative consent."""
+        """Confirm edits that alter ROM allocation before applying them."""
         doc=self.document
         if doc is None:return False
         plan=doc.plan_operation(method_name,*args,**kwargs)
@@ -187,9 +184,7 @@ class MainWindow(W.QMainWindow):
         except (OSError,ValueError,EditError) as exc:
             W.QMessageBox.critical(self,'ROM export failed',str(exc));return
         W.QMessageBox.information(self,'ROM exported',
-           f'Wrote {info["size"]:,} bytes to:\n{info["path"]}\n\n'
-           f'{info["bytes_changed"]} differing byte positions, including Sega checksum.\n'
-           'Test from a fresh emulator boot, not an in-level savestate.')
+                                  f'Exported ROM to: {info["path"]}')
 
     def export_level_screenshot(self):
         """Save the selected level at native ROM atlas resolution, without guides."""
@@ -221,16 +216,13 @@ class MainWindow(W.QMainWindow):
 
     def changed(self,*,refresh_structure=True,edit=None):
         if self.document is None:return
-        # The ROM's background/sprite graphics are immutable in this editor.
-        # Keep images and decoded sprites for placements, and invalidate only
-        # artwork whose shared definition actually changed.
+        # Placement edits preserve terrain artwork; definition edits invalidate it.
         previous_renderer=self._renderer_cache
         edit_kind=edit[0] if edit is not None else None
         object_only=edit_kind in ('place_enemy','place_event','place_egg_spawn',
                                   'move_object','remove_object','edit_warp_exit')
         if object_only:
-            # These record tables are independent of the bank-local terrain
-            # definition/index. Neither its counts nor its artwork can change.
+            # Gameplay-object records do not affect terrain reference counts.
             self._index_revision=self.document.revision
             if previous_renderer is not None:
                 self._renderer_revision=self.document.revision
@@ -283,7 +275,7 @@ class MainWindow(W.QMainWindow):
         if self.document and self.document.redo():self.changed()
 
     def create_about_dialog(self):
-        """Build the release-details dialog, including its clickable tutorial."""
+        """Build the application information dialog."""
         dialog=W.QDialog(self)
         dialog.setWindowTitle('About')
         dialog.setWindowIcon(application_icon())
@@ -292,7 +284,7 @@ class MainWindow(W.QMainWindow):
         layout.setContentsMargins(24,20,24,16)
         layout.setSpacing(10)
         icon= W.QLabel()
-        # 96px = exactly 6× the provided 16×16 sprite.
+        # Enlarge the pixel-art logo by an integer factor.
         src=G.QPixmap(str(APP_DIR/'assets'/'icon_16.png'))
         icon.setPixmap(src.scaled(96,96,C.Qt.AspectRatioMode.IgnoreAspectRatio,
                                   C.Qt.TransformationMode.FastTransformation))
@@ -314,7 +306,10 @@ class MainWindow(W.QMainWindow):
         link.setOpenExternalLinks(True)
         link.setAlignment(C.Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(link)
-        repo=W.QLabel('Git repository: —')  # Link to be supplied for publication.
+        repo=W.QLabel(f'Git repository: <a href="{REPOSITORY_URL}">{REPOSITORY_URL}</a>')
+        repo.setTextFormat(C.Qt.TextFormat.RichText)
+        repo.setTextInteractionFlags(C.Qt.TextInteractionFlag.TextBrowserInteraction)
+        repo.setOpenExternalLinks(True)
         repo.setAlignment(C.Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(repo)
         buttons=W.QDialogButtonBox(W.QDialogButtonBox.StandardButton.Close)

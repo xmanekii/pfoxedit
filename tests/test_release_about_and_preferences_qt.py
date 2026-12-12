@@ -1,4 +1,4 @@
-"""Optional offscreen Qt checks for the final distribution-facing polish."""
+"""Offscreen checks for application identity and structure preferences."""
 import os
 import sys
 from pathlib import Path
@@ -8,7 +8,7 @@ pytest.importorskip('PyQt6.QtWidgets')
 from PyQt6 import QtWidgets as W, QtCore as C
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from qt_app import MainWindow, APP_VERSION
+from pfox.gui.qt_app import MainWindow, APP_VERSION
 from devtools.synthetic_rom import synthetic_rom
 
 
@@ -18,7 +18,7 @@ def test_about_window_and_icon(tmp_path):
     rom.write_bytes(synthetic_rom())
     window=MainWindow(rom)
     try:
-        assert APP_VERSION=='1.0.0'
+        assert APP_VERSION=='1.0.1'
         assert window.windowTitle()=='pfoxedit'
         about_actions=[action.text() for action in window.menuBar().actions()[-1].menu().actions()]
         assert 'About' in about_actions
@@ -27,13 +27,13 @@ def test_about_window_and_icon(tmp_path):
         dialog=window.create_about_dialog()
         try:
             label_text='\n'.join(x.text() for x in dialog.findChildren(W.QLabel))
-            assert '1.0.0' in label_text
+            assert '1.0.1' in label_text
             assert 'manekii' in label_text
             assert 'pfoxedit' in label_text
             assert dialog.windowTitle()=='About'
             assert 'PyQt6 (Qt 6)' in label_text
             assert 'https://manekii.net/psychofox' in label_text
-            assert 'Git repository:' in label_text
+            assert 'https://github.com/xmanekii/pfoxedit/' in label_text
         finally:
             dialog.close()
     finally:
@@ -78,5 +78,23 @@ def test_structure_layout_preferences_follow_type_across_banks(tmp_path):
         assert half.definition_zoom_label.text()=='100%'
         assert half.child_zoom_label.text()=='100%'
         assert half.selected_area.mapTo(half.details,C.QPoint(0,0)).y() > half.raw_info.mapTo(half.details,C.QPoint(0,0)).y()
+    finally:
+        window.close()
+
+
+def test_rom_export_confirmation_is_path_only(tmp_path, monkeypatch):
+    app=W.QApplication.instance() or W.QApplication([])
+    rom=tmp_path/'fixture.sms'
+    rom.write_bytes(synthetic_rom())
+    window=MainWindow(rom)
+    output=tmp_path/'edited.sms'
+    messages=[]
+    monkeypatch.setattr(W.QFileDialog,'getSaveFileName',lambda *args,**kwargs:(str(output),'SMS ROM (*.sms)'))
+    monkeypatch.setattr(W.QMessageBox,'information',
+                        lambda _parent,title,message,*args:messages.append((title,message)))
+    try:
+        window.export_rom()
+        assert output.is_file()
+        assert messages==[('ROM exported',f'Exported ROM to: {output}')]
     finally:
         window.close()

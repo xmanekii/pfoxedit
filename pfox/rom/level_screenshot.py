@@ -1,4 +1,4 @@
-"""Native-resolution level PNGs, independent of the Qt scene and its guides.
+"""Native-resolution level screenshot composition.
 
 The full stored level includes a real END scenery section and then an unused
 spare/guard section.  Export the former, never the latter.  Object/void
@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from PIL import ImageDraw, ImageFont
 
-from egg_render_geometry import egg_sprite_top_left
-from overlays import egg_tiles_for_level, parse_level
+from pfox.support.egg_render_geometry import egg_sprite_top_left
+from pfox.rom.overlays import egg_tiles_for_level, parse_level
 
 EGG_RED=(239,109,112)     # Matches editor egg-content outline #EF6D70.
 VOID_PURPLE=(237,136,226) # Matches editor void entrance #ED88E2.
@@ -49,7 +49,7 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
     if terrain_eggs is None:
         terrain_eggs=egg_tiles_for_level(model) if level<0x15 else {}
 
-    # Editor z-order: enemies -> Fox -> event sprites -> egg contents -> voids.
+    # Draw sprites and markers in the same stacking order as the editor.
     for rec in records:
         if rec.category!='Enemy' or rec.y is None or rec.x>=width:
             continue
@@ -66,8 +66,7 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
         kind='fox' if rec.category=='Fox spawn' else 'event'
         sprite=sprite_lookup(kind,None if kind=='fox' else rec.type_id)
         if sprite is None:
-            # Unlike enemies, event placement markers are editor annotations,
-            # not artwork. Do not add synthetic boxes/text to a screenshot.
+            # Export event sprite art, not editor-only placement markers.
             continue
         pic,recipe=sprite
         _paste_sprite(base,pic,rec.x-recipe['anchor_x'],rec.y-recipe['anchor_y'])
@@ -75,15 +74,13 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
     for rec in records:
         if rec.category!='Egg' or rec.x>=width:
             continue
-        # An egg contents record carries only X. It applies to *every*
-        # background egg at that X, including more than one vertical position.
+        # Contents assignments apply to all terrain eggs at the recorded X.
         sprite_kind='enemy' if rec.type_id in (6,7) else 'egg'
         sprite_id=rec.type_id-6 if rec.type_id in (6,7) else rec.type_id
         sprite=sprite_lookup(sprite_kind,sprite_id)
         for _ex,ey in terrain_eggs.get(rec.x,()):
             if sprite is None:
-                # Unresolved contents still have a red marker, not a full-height
-                # editor egg guide line.
+                # Mark unresolved contents without the editor's vertical guide.
                 ImageDraw.Draw(base).rectangle((rec.x,ey-16,rec.x+15,ey-1),
                                                outline=EGG_RED,width=1)
                 continue
@@ -96,7 +93,7 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
     draw=ImageDraw.Draw(base)
     for rec in records:
         if rec.category=='Warp entrance' and rec.y is not None and rec.x<width:
-            # Solid purple outline only: no dashed lines, tint fill or VOID text.
+            # Distinguish void cells with a solid, unfilled outline.
             draw.rectangle((rec.x,rec.y,rec.x+31,rec.y+15),
                            outline=VOID_PURPLE,width=2)
 

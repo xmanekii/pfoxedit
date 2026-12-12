@@ -1,4 +1,4 @@
-"""Optional offscreen checks for the final UI and painting interaction tweaks."""
+"""Offscreen tests for painting gestures, warp controls, and previews."""
 import os
 import sys
 from collections import Counter
@@ -10,11 +10,11 @@ pytest.importorskip('PyQt6.QtWidgets')
 from PyQt6 import QtCore as C, QtGui as G, QtWidgets as W, QtTest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from ui_levels import LevelPanel
-from ui_structures import StructuresPanel
-from ui_widgets import ArtworkPreview
-from ui_data import GameDataPanel
-from qt_theme import use_theme
+from pfox.gui.ui_levels import LevelPanel
+from pfox.gui.ui_structures import StructuresPanel
+from pfox.gui.ui_widgets import ArtworkPreview
+from pfox.gui.ui_data import GameDataPanel
+from pfox.gui.qt_theme import use_theme
 
 
 def app_instance():
@@ -40,8 +40,7 @@ def test_structure_child_single_click_does_not_navigate_but_double_click_does():
         assert visited==[]
         pane.preview_double_clicked(10,10,data)
         assert visited==[('Screen',0x18)]
-        # Ctrl+double-click itself is filtered by PixelView (tested in
-        # test_mouse_controls_qt); stale focus state cannot block browsing.
+        # Stale control-key state must not block ordinary navigation.
         pane._ctrl_in_preview=True
         pane.preview_double_clicked(10,10,data)
         assert visited==[('Screen',0x18),('Screen',0x18)]

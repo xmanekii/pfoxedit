@@ -1,7 +1,4 @@
-"""Qt regression test: expanding a palette must not strand items at the right.
-
-Run with QT_QPA_PLATFORM=offscreen python -m pytest -q.  No ROM required.
-"""
+"""Checks gallery and sidebar wrapping at different viewport widths."""
 import os
 import sys
 from pathlib import Path
@@ -14,8 +11,8 @@ sys.path.insert(0, str(ROOT))
 pytest.importorskip('PyQt6.QtWidgets')
 from PyQt6 import QtWidgets as W
 
-from ui_widgets import CompactObjectGrid, ResponsiveBrushGrid
-from brush_gallery_logic import grid_columns, CELL_HEIGHT
+from pfox.gui.ui_widgets import CompactObjectGrid, ResponsiveBrushGrid
+from pfox.support.brush_gallery_logic import grid_columns, CELL_HEIGHT
 
 
 @pytest.mark.parametrize('grid_class,count', [
@@ -71,14 +68,9 @@ def test_palette_rewraps_when_expanded_then_shrunk(grid_class, count):
 
 
 def test_real_level_sidebar_shrinks_instead_of_scrolling_horizontally():
-    """Reproduce the Levels screenshot: shrink after expanding the splitter.
-
-    Testing a bare grid is insufficient: the bug was that *other controls*
-    imposed a wider minimum size on the outer scroll-area content, so grids
-    laid out correctly inside a sidebar that extended offscreen.
-    """
-    from ui_levels import LevelPanel
-    from qt_theme import use_theme
+    """Ensure splitter resizing also shrinks the outer palette container."""
+    from pfox.gui.ui_levels import LevelPanel
+    from pfox.gui.qt_theme import use_theme
 
     app = W.QApplication.instance() or W.QApplication([])
     use_theme(app)
@@ -101,8 +93,7 @@ def test_real_level_sidebar_shrinks_instead_of_scrolling_horizontally():
 
             area = panel.palettes_scroll
             content = panel.palettes_content
-            # A wide child widget with a clipped horizontal scrollbar would
-            # pass the older isolated-grid tests, but must fail here.
+            # Verify the container itself shrinks, not only the item grid.
             assert content.width() <= area.viewport().width() + 1, (
                 left_width, content.width(), area.viewport().width())
             assert area.horizontalScrollBar().maximum() == 0

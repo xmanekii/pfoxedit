@@ -1,8 +1,4 @@
-"""Small, Qt-independent rules used by the editor's GUI interactions.
-
-Testing these separately keeps the intended semantics clear even on systems
-without a Qt runtime. The Qt event handlers live in the level and structure UI modules.
-"""
+"""Selection, painting, and subdivision hit-testing rules."""
 from __future__ import annotations
 
 

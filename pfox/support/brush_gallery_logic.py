@@ -1,7 +1,6 @@
-"""Qt-independent geometry and filtering for the structure brush gallery.
+"""Structure brush gallery sizing and ID filtering.
 
-Every available child ID should be directly visible, without a pager or
-individual-ID spinner. Keeping filtering/column calculation pure makes the
+Every available child ID is visible without pagination. Keeping filtering/column calculation pure makes the
 layout rules easy to exercise without a GUI environment.
 """
 from __future__ import annotations

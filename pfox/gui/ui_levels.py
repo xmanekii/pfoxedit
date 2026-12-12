@@ -1,23 +1,22 @@
-#!/usr/bin/env python3
-"""Level painting, object palettes and map overlays."""
+"""Level canvas, paint palettes, and gameplay-object markers."""
 from __future__ import annotations
 
 from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 
-from editor_core import EditError, ENEMY_TYPES, BOSS_IDS
-from structure import LEVELS
-from structure_library import bank_for_level
-from overlays import parse_level, egg_tiles_for_level, EVENT_TYPES, EGG_TYPES
-from qt_graphics import pil_pixmap
-from egg_render_geometry import egg_sprite_top_left
-from gui_geometry import thumbnail_letterbox, snap_for_tool
-from level_screen_gallery import present_screen_counts, screen_palette_ids
-from editor_interactions import should_paint_screen
-from object_drag import movable_record, drag_position, shifted_event_trigger
+from pfox.rom.editor_core import EditError, ENEMY_TYPES, BOSS_IDS
+from pfox.rom.structure import LEVELS
+from pfox.rom.structure_library import bank_for_level
+from pfox.rom.overlays import parse_level, egg_tiles_for_level, EVENT_TYPES, EGG_TYPES
+from pfox.gui.qt_graphics import pil_pixmap
+from pfox.support.egg_render_geometry import egg_sprite_top_left
+from pfox.support.gui_geometry import thumbnail_letterbox, snap_for_tool
+from pfox.support.level_screen_gallery import present_screen_counts, screen_palette_ids
+from pfox.support.editor_interactions import should_paint_screen
+from pfox.support.object_drag import movable_record, drag_position, shifted_event_trigger
 
 
 
-from ui_widgets import hex_spin, qlabel, section_label, separator, scene_text, palette_icon, ResponsiveBrushGrid, CompactObjectGrid, ArtworkPreview, PixelView
+from pfox.gui.ui_widgets import hex_spin, qlabel, section_label, separator, scene_text, palette_icon, ResponsiveBrushGrid, CompactObjectGrid, ArtworkPreview, PixelView
 
 class LevelPanel(W.QWidget):
     """Artwork, gameplay overlay, paint palettes and record inspector."""
@@ -81,11 +80,7 @@ class LevelPanel(W.QWidget):
         palettes_scroll.setWidgetResizable(True)
         palettes_scroll.setMinimumWidth(185)
         palettes_scroll.setMaximumWidth(850)
-        # The whole sidebar must shrink with the splitter. Previously its
-        # content's implicit minimum width (from long labels / group titles /
-        # the browse button) exceeded the viewport. QScrollArea then created
-        # a *horizontal* scrollbar, and the galleries correctly wrapped to
-        # that too-wide content rather than to the visible sidebar.
+        # The palette container must shrink to the splitter width for grid wrapping.
         palettes_scroll.setHorizontalScrollBarPolicy(
             C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         palettes=W.QWidget()
@@ -103,7 +98,7 @@ class LevelPanel(W.QWidget):
         v.addWidget(heading)
 
         def flexible_group(title):
-            # Group titles may be clipped; the actual grids must not be.
+            # Text can clip; palette items must remain vertically scrollable.
             group=W.QGroupBox(title)
             group.setMinimumWidth(0)
             group.setSizePolicy(W.QSizePolicy.Policy.Ignored,
@@ -116,13 +111,10 @@ class LevelPanel(W.QWidget):
 
         g=flexible_group('Screens')
         h=W.QVBoxLayout(g)
-        # Do not let Qt promote the child controls' preferred width into
-        # an enforced group-box minimum when the splitter is narrowed.
         h.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
         h.setContentsMargins(6,7,6,6)
         h.setSpacing(2)
-        # Keep an internal spin value as the selected ID. The old one-ID-at-a-
-        # time spinner and single-screen preview are deliberately NOT shown.
+        # Preserve a numeric brush selection alongside the icon palette.
         self.screen_id=hex_spin()
         self.screen_usage=qlabel('')
         self.screen_usage.setWordWrap(True)
@@ -143,7 +135,6 @@ class LevelPanel(W.QWidget):
         h.addWidget(self.screen_gallery,1)
         self.screen_gallery_hint=qlabel('All screens in this bank are shown by default')
         self.screen_gallery_hint.setWordWrap(True)
-        # The information is also available via each thumbnail tooltip.
         more=W.QPushButton('Open in Structures…')
         more.clicked.connect(self.browse_screens)
         more.setToolTip("Jump to the selected screen definition")
@@ -161,8 +152,6 @@ class LevelPanel(W.QWidget):
 
         g=flexible_group('Enemies')
         h=W.QVBoxLayout(g)
-        # Do not let Qt promote the child controls' preferred width into
-        # an enforced group-box minimum when the splitter is narrowed.
         h.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
         h.setContentsMargins(6,7,6,6)
         h.setSpacing(2)
@@ -171,9 +160,8 @@ class LevelPanel(W.QWidget):
             if type_id not in BOSS_IDS:
                 self.enemy_box.addItem(f'${type_id:02X} · Enemy',type_id)
         self.enemy_box.currentIndexChanged.connect(lambda _i:self._update_brush_hover())
-        # The icons are the PRIMARY choice. The combobox remains available
-        # for keyboard/accessibility selection of specific enemy IDs.
-        self.enemy_box.setVisible(False)  # accessibility/data model; the icon grid is the UI
+        # Keep the ID combobox for keyboard access alongside the icon palette.
+        self.enemy_box.setVisible(False)  # Keyboard-accessible ID selection.
         self.enemy_grid=CompactObjectGrid()
         self.enemy_grid_layout=self.enemy_grid
         self.enemy_grid.itemClicked.connect(
@@ -183,8 +171,6 @@ class LevelPanel(W.QWidget):
 
         g=flexible_group('Eggs')
         h=W.QVBoxLayout(g)
-        # Do not let Qt promote the child controls' preferred width into
-        # an enforced group-box minimum when the splitter is narrowed.
         h.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
         h.setContentsMargins(6,7,6,6)
         h.setSpacing(2)
@@ -192,7 +178,7 @@ class LevelPanel(W.QWidget):
         self.egg_box.addItem('Empty egg · remove reward assignment',None)
         for key,name in EGG_TYPES.items():self.egg_box.addItem(f'${key:02X} · {name}',key)
         self.egg_box.currentIndexChanged.connect(lambda _i:self._update_brush_hover())
-        self.egg_box.setVisible(False)  # accessibility/data model; the icon grid is the UI
+        self.egg_box.setVisible(False)  # Keyboard-accessible ID selection.
         self.egg_grid=CompactObjectGrid()
         self.egg_grid_layout=self.egg_grid
         self.egg_grid.itemClicked.connect(
@@ -202,15 +188,13 @@ class LevelPanel(W.QWidget):
 
         g=flexible_group('Event objects')
         h=W.QVBoxLayout(g)
-        # Do not let Qt promote the child controls' preferred width into
-        # an enforced group-box minimum when the splitter is narrowed.
         h.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
         h.setContentsMargins(6,7,6,6)
         h.setSpacing(2)
         self.event_box=W.QComboBox()
         for key,name in EVENT_TYPES.items():self.event_box.addItem(f'${key:02X} · {name}',key)
         self.event_box.currentIndexChanged.connect(lambda _i:self._update_brush_hover())
-        self.event_box.setVisible(False)  # accessibility/data model; the icon grid is the UI
+        self.event_box.setVisible(False)  # Keyboard-accessible ID selection.
         self.event_grid=CompactObjectGrid()
         self.event_grid_layout=self.event_grid
         self.event_grid.itemClicked.connect(
@@ -220,15 +204,13 @@ class LevelPanel(W.QWidget):
 
         g=flexible_group('Bosses · experimental')
         h=W.QVBoxLayout(g)
-        # Do not let Qt promote the child controls' preferred width into
-        # an enforced group-box minimum when the splitter is narrowed.
         h.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
         h.setContentsMargins(6,7,6,6)
         h.setSpacing(2)
         self.boss_box=W.QComboBox()
         for ident in BOSS_IDS:self.boss_box.addItem(f'${ident:02X} · Boss archetype',ident)
         self.boss_box.currentIndexChanged.connect(lambda _i:self._update_brush_hover())
-        self.boss_box.setVisible(False)  # accessibility/data model; the icon grid is the UI
+        self.boss_box.setVisible(False)  # Keyboard-accessible ID selection.
         self.boss_grid=CompactObjectGrid()
         self.boss_grid_layout=self.boss_grid
         self.boss_grid.itemClicked.connect(
@@ -361,7 +343,6 @@ class LevelPanel(W.QWidget):
             self.move_ghost(*self.hover_pos)
 
     def _ghost_image(self):
-        # Returns (QPixmap, recipe | None), outline colour.
         if self.tool=='Screen':
             try:
                 bank=bank_for_level(self.level)
@@ -428,14 +409,12 @@ class LevelPanel(W.QWidget):
         self.ghost.setZValue(1000)
         self.ghost.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
         if self.tool=='Egg':
-            # Preview the complete contents guide that this click will create.
             px=self.ghost.pos().x();py=self.ghost.pos().y()
             line=W.QGraphicsLineItem(snapx-px,0-py,snapx-px,672-py,self.ghost)
             line.setPen(G.QPen(G.QColor('#EF6D70'),1,C.Qt.PenStyle.DashLine))
             line.setZValue(-1)
             line.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
         if sprite_info is not None and self.tool in ('Enemy','Boss','Egg','Event'):
-            # Live pink/red/purple box even while hovering.
             rect=W.QGraphicsRectItem(self.ghost.boundingRect(),self.ghost)
             rect.setPen(G.QPen(G.QColor(color),1.6))
             rect.setBrush(G.QBrush(C.Qt.BrushStyle.NoBrush))
@@ -622,7 +601,7 @@ class LevelPanel(W.QWidget):
         if was_old<=0:
             self.refresh_screen_gallery(model)
             return
-        # A Present-only filter changes membership when an ID crosses zero.
+        # Rebuild only when the filter changes which screen IDs are visible.
         if self.screen_only_present.isChecked() and (was_old==1 or was_new==0):
             self.refresh_screen_gallery(model)
             return
@@ -686,8 +665,7 @@ class LevelPanel(W.QWidget):
         self.screen_id.setMaximum(idx.capacity(bank,'Screen')-1)
         self._update_screen_hint()
         self.refresh_screen_gallery(model)
-        # Keep individual 256×224 screen items. A paint changes only one pixmap,
-        # avoiding a full-width PIL atlas render and graphics-scene rebuild.
+        # Each screen is a separate graphics item, allowing local repainting.
         scene=self.canvas.scene()
         self._cancel_object_drag()
         scene.clear()
@@ -785,7 +763,7 @@ class LevelPanel(W.QWidget):
         red=G.QColor('#EF6D70')
         assigned_eggs={rec.x for rec in records if rec.category=='Egg'}
         terrain_eggs=egg_tiles_for_level(model) if self.level<0x15 else {}
-        # Empty terrain eggs remain empty; content records do not create art.
+        # Contents assignments do not create terrain egg tiles.
         for ex,spots in terrain_eggs.items():
             if ex not in assigned_eggs:
                 for _,ey in spots:
@@ -793,8 +771,7 @@ class LevelPanel(W.QWidget):
         for rec in records:
             x=rec.x;y=rec.y
             if rec.category=='Egg':
-                # One X-only record applies to ALL terrain eggs on that line.
-                # Even an ambiguous multi-egg X has known separate tile Y's.
+                # Egg contents are indexed by X; every egg tile on that column matches.
                 spots=terrain_eggs.get(x,[])
                 if spots:
                     for _,ey in spots:
@@ -914,12 +891,9 @@ class LevelPanel(W.QWidget):
         rec=self._drag_record_for_meta(meta)
         if rec is None or rec.y is None or not movable_record(rec.category,rec.type_id,BOSS_IDS):
             return False
-        # The 16×16 marker is always grabbable, even without sprite art.
         if rec.x-2 <= x <= rec.x+18 and rec.y-2 <= y <= rec.y+18:
             return True
-        # Some recovered sprites extend far above/left of their record's
-        # anchor. Their visible sprite area should also be draggable, whereas
-        # the event's (potentially very long) trigger guide is not.
+        # Sprite artwork can extend beyond the record anchor; trigger guides cannot be grabbed.
         if not self.host.document:return False
         category='enemy' if rec.category=='Enemy' else 'event'
         sprite=self._sprite(self.host.document.build_rom(),category,rec.type_id)
@@ -965,7 +939,6 @@ class LevelPanel(W.QWidget):
         model=self.current_model
         limit=model.descriptors[self.level].guard_start*256
         point=drag_position(x,y,drag['offset'],limit)
-        # Keep the last valid preview position, but never commit an invalid drop.
         if point is None:return
         drag['position']=point
         for item,dx,dy in drag['preview']:
@@ -1001,8 +974,7 @@ class LevelPanel(W.QWidget):
                 return
             kwargs['trigger_x']=trigger
         try:
-            # One transaction per completed drag. Releasing without moving
-            # cannot create an undo entry or relocate a ROM record list.
+            # Commit only completed movements, once per drag.
             self.host.perform_edit('move_object',kind,self.level,rec.ordinal,
                                    point[0],point[1],**kwargs)
         except (EditError,ValueError,IndexError) as exc:
@@ -1010,10 +982,8 @@ class LevelPanel(W.QWidget):
 
     def click_canvas(self,x,y,meta):
         if not self.host.document:return
-        # Ctrl+click with the screen brush edits the underlying screen,
-        # including when an object marker happens to overlap the click.
+        # Ctrl+painting takes precedence over object selection at overlapping positions.
         screen_paint=should_paint_screen(self.tool,self._screen_control_held())
-        # Without Ctrl, a screen brush behaves as a selection tool.
         if not screen_paint and isinstance(meta,tuple) and meta[:1]==('record',):
             rec=next((r for r in self.records if (r.category,r.ordinal)==meta[1:]),None)
             if rec is not None and rec.category=='Egg' and self.tool=='Egg':
@@ -1029,8 +999,7 @@ class LevelPanel(W.QWidget):
             self.select_record(None)
             return
         if not 0<=y<672:return
-        # Ctrl+click paints immediately. Only an unmodified double-click
-        # navigates to a screen definition (see PixelView.mouseDoubleClickEvent).
+        # Ctrl+click paints; double-click without Ctrl navigates.
         if screen_paint:
             try:
                 self.host.perform_edit('paint_screen',self.level,int(x)//256,
@@ -1073,8 +1042,7 @@ class LevelPanel(W.QWidget):
         self.edit_type.setEnabled(editable)
         self.edit_trigger.setEnabled(editable and rec.category=='Event' if rec else False)
         self.edit_param.setEnabled(editable and rec.category=='Event' if rec else False)
-        # Selection overlay is visually indicated by a pink bounding box.
-        # Update only outlines, avoiding full ROM re-render per click.
+        # Selection changes only the outline, not the terrain pixmap.
         for it in self.canvas.scene().items():
             data=it.data(0)
             if isinstance(data,tuple) and data[:1]==('record',) and isinstance(it,W.QGraphicsRectItem):

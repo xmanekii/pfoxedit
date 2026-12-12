@@ -1,0 +1,4 @@
+*.sms
+venv
+.venv
+__pycache__

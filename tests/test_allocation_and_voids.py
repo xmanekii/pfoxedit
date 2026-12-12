@@ -1,4 +1,4 @@
-"""ROM-backed allocation and metatile highlighting tests (no Qt required)."""
+"""Placement-list allocation and void-metatile tests."""
 from pathlib import Path
 import os
 import sys
@@ -6,9 +6,9 @@ import pytest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from editor_core import EditorDocument, EditError, RECORD_SIZES, TERMINATORS
-from structure_library import LibraryIndex, LAYERS
-from void_geometry import void_metatile_cells
+from pfox.rom.editor_core import EditorDocument, EditError, RECORD_SIZES, TERMINATORS
+from pfox.rom.structure_library import LibraryIndex, LAYERS
+from pfox.support.void_geometry import void_metatile_cells
 
 ROM=Path(os.environ.get('PSYCHO_FOX_ROM','/mnt/data/Psycho Fox.sms'))
 if not ROM.exists():pytest.skip('Specify PSYCHO_FOX_ROM',allow_module_level=True)
@@ -105,7 +105,7 @@ def test_void_marker_nested_cells_and_no_vdp_tile(doc):
 
 def test_void_thumbnail_outlines_are_purple_and_aspect_correct(doc):
     from PIL import Image
-    from void_geometry import void_thumbnail
+    from pfox.support.void_geometry import void_thumbnail
     source=Image.new('RGB',(16,112),(12,34,56))
     marked=void_thumbnail(source,((0,16),),72,72)
     assert marked.size==(72,72)

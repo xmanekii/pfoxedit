@@ -1,4 +1,4 @@
-"""Additional optional offscreen widget regression checks (requires PyQt6)."""
+"""Offscreen tests for palette order in the Levels panel."""
 from pathlib import Path
 import os
 import sys
@@ -9,7 +9,7 @@ pytest.importorskip('PyQt6.QtWidgets')
 from PyQt6 import QtWidgets as W
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from ui_levels import LevelPanel
+from pfox.gui.ui_levels import LevelPanel
 
 
 def test_level_palette_order_without_rom():

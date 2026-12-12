@@ -5,10 +5,10 @@ from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
-from gallery_zoom import change_zoom, scaled_size, MIN_ZOOM, MAX_ZOOM
-from gui_geometry import fit_nearest, thumbnail_letterbox
-from object_drag import movable_record, drag_position, shifted_event_trigger
-from void_geometry import void_thumbnail
+from pfox.support.gallery_zoom import change_zoom, scaled_size, MIN_ZOOM, MAX_ZOOM
+from pfox.support.gui_geometry import fit_nearest, thumbnail_letterbox
+from pfox.support.object_drag import movable_record, drag_position, shifted_event_trigger
+from pfox.support.void_geometry import void_thumbnail
 
 
 def test_gallery_zoom_100_percent_preserves_current_metrics():

@@ -12,10 +12,10 @@ ROM=Path(os.environ.get('PSYCHO_FOX_ROM',
     str(ROOT/'Psycho Fox.sms' if (ROOT/'Psycho Fox.sms').exists() else '/mnt/data/Psycho Fox.sms')))
 if not ROM.exists():
     pytest.skip('Set PSYCHO_FOX_ROM to the original ROM path',allow_module_level=True)
-from editor_core import EditorDocument,checksum,physical
-from structure import PsychoFox,BANK_TABLES,LEVELS
-from structure_library import LibraryIndex,LibraryRenderer,BANK_WORLDS,bank_for_level,LAYERS,child_boxes
-from overlays import parse_level,warp_layout_for_stage
+from pfox.rom.editor_core import EditorDocument,checksum,physical
+from pfox.rom.structure import PsychoFox,BANK_TABLES,LEVELS
+from pfox.rom.structure_library import LibraryIndex,LibraryRenderer,BANK_WORLDS,bank_for_level,LAYERS,child_boxes
+from pfox.rom.overlays import parse_level,warp_layout_for_stage
 
 
 def test_all_29_levels_and_components():
@@ -86,7 +86,7 @@ def test_warp_exit_fixed_record_edit():
 
 
 def test_bundled_object_sprite_recipes():
-    from sprite_recipes import validate_recipe
+    from pfox.rom.sprite_recipes import validate_recipe
     data=json.loads((ROOT/'object_sprites.json').read_text())
     assert data['version']==2
     assert len(data['recipes'])==15

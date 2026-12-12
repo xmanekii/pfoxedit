@@ -1,13 +1,12 @@
-"""Per-kind settings and proportional bank-independent splitter geometry."""
+"""Structure-type zoom and splitter-preference tests."""
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from structure_view_preferences import StructureViewPreferences
+from pfox.support.structure_view_preferences import StructureViewPreferences
 
 
 def test_zoom_preferences_are_shared_by_kind_not_bank():
-    # A StructuresPanel creates one instance per kind and shares it with all
-    # three banks. The view model has no ROM or bank-specific state.
+    # Presentation preferences are scoped to a structure type, not a bank.
     per_kind={'Screen':StructureViewPreferences(),
               'Halfscreen':StructureViewPreferences()}
     bank_5_screen=per_kind['Screen']

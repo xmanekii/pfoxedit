@@ -1,4 +1,4 @@
-"""Optional offscreen UI regression tests for structure navigation and dark mode."""
+"""Offscreen structure navigation, bank selection, and shortcut tests."""
 from pathlib import Path
 import os
 import sys
@@ -9,11 +9,11 @@ pytest.importorskip('PyQt6.QtWidgets')
 from PyQt6 import QtWidgets as W, QtCore as C, QtGui as G, QtTest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from qt_app import MainWindow
-from ui_widgets import ArtworkPreview
-from ui_levels import LevelPanel
-from ui_structures import StructuresPanel
-from qt_theme import use_theme
+from pfox.gui.qt_app import MainWindow
+from pfox.gui.ui_widgets import ArtworkPreview
+from pfox.gui.ui_levels import LevelPanel
+from pfox.gui.ui_structures import StructuresPanel
+from pfox.gui.qt_theme import use_theme
 
 
 def test_default_level_zoom_and_clickable_artwork_without_rom():
@@ -68,8 +68,7 @@ def test_inline_bank_selector_and_history_button_alignment_without_rom():
             selector=bank.bank_selector
             assert bank.tabs.cornerWidget(C.Qt.Corner.TopLeftCorner) is selector
             assert selector.count()==3
-            # The dropdown on every page reflects the active bank, even when
-            # its owning page is hidden. All must agree, not each show its own.
+            # Hidden and visible dropdowns must agree on the selected bank.
             assert selector.currentData()==5
             assert selector.itemText(2)=='Bank 7 (worlds 5, 7, warp)'
         bank=panel.bank_panels[0]
@@ -91,8 +90,7 @@ def test_inline_bank_selector_and_history_button_alignment_without_rom():
             assert page.bank_selector.currentData()==7
             assert page.bank_selector.currentText().startswith('Bank 7 (')
 
-        # Regression: previously returning to Bank 5 revealed its hidden combo
-        # still set to Bank 7, so choosing Bank 7 again emitted no change.
+        # All bank selectors must remain synchronised after round trips.
         panel.bank_panels[2].bank_selector.setCurrentIndex(0)
         app.processEvents()
         assert panel.current_location()==(5,'Screen',0)
@@ -162,7 +160,7 @@ def test_ui_history_previews_bank_navigation_and_no_appearance_menu():
                               C.Qt.KeyboardModifier.AltModifier)
         app.processEvents()
         assert panel.current_location()==(5,'Halfscreen',1)
-        # Inline bank selection follows the same history as former bank tabs.
+        # Bank changes form part of the shared navigation history.
         panel.bank_panels[0].bank_selector.setCurrentIndex(1)
         app.processEvents()
         assert panel.current_location()[0]==6

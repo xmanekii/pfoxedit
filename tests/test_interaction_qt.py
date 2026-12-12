@@ -1,8 +1,4 @@
-"""Additional optional offscreen Qt checks, including the original scroll bug.
-
-Run with: QT_QPA_PLATFORM=offscreen python -m pytest -q
-This module skips automatically if PyQt6 is unavailable.
-"""
+"""Offscreen Qt interaction tests for level and structure editing."""
 import os
 import sys
 from pathlib import Path
@@ -13,8 +9,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 pytest.importorskip('PyQt6.QtWidgets')
 from PyQt6 import QtWidgets as W, QtCore as C
-from qt_app import MainWindow
-from qt_theme import use_theme
+from pfox.gui.qt_app import MainWindow
+from pfox.gui.qt_theme import use_theme
 ROM=Path(os.environ.get('PSYCHO_FOX_ROM','/mnt/data/Psycho Fox.sms'))
 if not ROM.exists():
     pytest.skip('Set PSYCHO_FOX_ROM to your Psycho Fox SMS ROM',allow_module_level=True)
@@ -45,8 +41,7 @@ def test_screen_select_without_control_and_hover_outline():
         level.screen_id.setValue(replacement)
         level._screen_control_held=lambda:True
         level.click_canvas(200,500,None)
-        # The edit must be complete before returning from the click handler;
-        # there is no queued timer to wait for or cancel.
+        # Painting completes synchronously with the click handler.
         assert w.document.revision==original_revision+1
         assert w.document.view(level.level).section(
             w.document.view(level.level).descriptors[level.level],0)[2]==replacement

@@ -1,25 +1,24 @@
-#!/usr/bin/env python3
-"""Bank-local definition browser and structure painting."""
+"""Structure definition browser and child-reference painting."""
 from __future__ import annotations
 from collections import Counter
 
 from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 
-from editor_core import EditError
-from structure import LEVELS
-from structure_library import LAYERS, BANK_WORLDS, child_boxes
-from void_geometry import void_metatile_cells, void_thumbnail
-from qt_graphics import pil_pixmap
-from brush_gallery_logic import palette_ids
-from preview_geometry import auto_fit_zoom
-from gallery_zoom import change_zoom as step_gallery_zoom, scaled_size, MIN_ZOOM, MAX_ZOOM
-from editor_interactions import wrap_page, subdivision_at
-from structure_history import StructureHistory
-from structure_view_preferences import StructureViewPreferences
+from pfox.rom.editor_core import EditError
+from pfox.rom.structure import LEVELS
+from pfox.rom.structure_library import LAYERS, BANK_WORLDS, child_boxes
+from pfox.support.void_geometry import void_metatile_cells, void_thumbnail
+from pfox.gui.qt_graphics import pil_pixmap
+from pfox.support.brush_gallery_logic import palette_ids
+from pfox.support.preview_geometry import auto_fit_zoom
+from pfox.support.gallery_zoom import change_zoom as step_gallery_zoom, scaled_size, MIN_ZOOM, MAX_ZOOM
+from pfox.support.editor_interactions import wrap_page, subdivision_at
+from pfox.support.structure_history import StructureHistory
+from pfox.support.structure_view_preferences import StructureViewPreferences
 
 
 
-from ui_widgets import hex_spin, qlabel, section_label, scene_text, ResponsiveBrushGrid, DefinitionGallery, ArtworkPreview, PixelView
+from pfox.gui.ui_widgets import hex_spin, qlabel, section_label, scene_text, ResponsiveBrushGrid, DefinitionGallery, ArtworkPreview, PixelView
 
 class StructureEditor(W.QWidget):
     """Paint one bank-local definition from its immediate child definitions."""
@@ -39,8 +38,7 @@ class StructureEditor(W.QWidget):
         self._hover_coords=None
         self._hover_item=None
         self._ctrl_in_preview=False
-        # Presentation settings are owned by the structure *type*, not the bank.
-        # Each bank retains its own selected definition/brush IDs as before.
+        # Zoom and geometry are type-wide; IDs and tilesheet choices are bank-local.
         self._applied_definition_zoom=100
         self._applied_child_zoom=100
         self._build()
@@ -66,8 +64,7 @@ class StructureEditor(W.QWidget):
         lay.setContentsMargins(5,6,5,5)
         title=W.QHBoxLayout()
         library_name=qlabel(f'{self.kind} library')
-        # The layer name varies in length. Let it yield space before moving
-        # the history controls, which remain anchored at the bar's right edge.
+        # The library name may shrink without shifting history controls.
         library_name.setMinimumWidth(0)
         library_name.setSizePolicy(W.QSizePolicy.Policy.Preferred,
                                    W.QSizePolicy.Policy.Preferred)
@@ -83,11 +80,11 @@ class StructureEditor(W.QWidget):
         self.world_box=W.QComboBox()
         for world in BANK_WORLDS[self.bank]:
             self.world_box.addItem('Warp' if world=='warp' else 'World '+world,world)
+        current_world=self.owner.parent_panel.tilesheet_worlds[self.bank]
+        self.world_box.setCurrentIndex(self.world_box.findData(current_world))
         self.world_box.currentIndexChanged.connect(self.change_tilesheet)
         title.addWidget(self.world_box)
         title.addStretch(1)
-        # Fixed at the far right regardless of the varying library title or
-        # tilesheet label width. These are history, not ID-step, controls.
         self.history_back=W.QToolButton()
         self.history_back.setText('◀ Back')
         self.history_back.setToolTip('Previously viewed structure (Alt+Left)')
@@ -149,8 +146,6 @@ class StructureEditor(W.QWidget):
         self.definition_title=section_label('')
         cl.addWidget(self.definition_title)
 
-        # A draggable vertical split lets users allocate most of the available
-        # space to the brush library while keeping the parent preview visible.
         self.editor_split=W.QSplitter(C.Qt.Orientation.Vertical)
         self.editor_split.splitterMoved.connect(lambda _pos,_idx:self._queue_preview_fit())
         preview_area=W.QWidget()
@@ -191,7 +186,6 @@ class StructureEditor(W.QWidget):
             self.brush_gallery.itemClicked.connect(
                 lambda item:self.choose_brush(item.data(C.Qt.ItemDataRole.UserRole)))
             form.addWidget(self.brush_gallery,1)
-            # The old ID-count/gold-dot caption is replaced by zoom controls.
             self.child_zoom_label=self._gallery_zoom_row(form,'child')
             self.editor_split.addWidget(tools)
             self.editor_split.setChildrenCollapsible(False)
@@ -219,15 +213,12 @@ class StructureEditor(W.QWidget):
         self.raw_info.setMinimumHeight(115)
         dl.addWidget(self.raw_info,3)
 
-        # Put the selected brush beneath the raw references, occupying roughly
-        # 40% of the usable height (including its heading and description).
         selected_area=W.QWidget()
         self.selected_area=selected_area
         selected_layout=W.QVBoxLayout(selected_area)
         selected_layout.setContentsMargins(0,0,0,0)
         selected_layout.setSpacing(4)
-        # Keep the selected child beside the heading instead of letting Qt
-        # distribute unused height between two independent text rows.
+        # Keep the child ID adjacent to the preview heading.
         selected_heading=W.QHBoxLayout()
         selected_heading.setContentsMargins(0,0,0,0)
         selected_heading.setSpacing(8)
@@ -242,9 +233,7 @@ class StructureEditor(W.QWidget):
         selected_heading.addWidget(self.selected_child_name)
         selected_layout.addLayout(selected_heading)
         self.selected_child_preview=ArtworkPreview(minimum=100)
-        # ArtworkPreview normally caps its height for smaller brush inspectors.
-        # This panel has its own ~40% splitter allocation; let the artwork fill
-        # the remainder instead of having Qt expand the two text rows.
+        # Let the artwork fill the space allocated to the selected-brush pane.
         self.selected_child_preview.setMaximumHeight(16777215)
         self.selected_child_preview.setSizePolicy(W.QSizePolicy.Policy.Preferred,
                                                   W.QSizePolicy.Policy.Expanding)
@@ -254,8 +243,7 @@ class StructureEditor(W.QWidget):
         dl.addWidget(selected_area,2)
         split.addWidget(details)
         split.setSizes([325,640,320])
-        # Only direct splitter drags record preferences. Applying preferences
-        # to another bank never overwrites the saved value.
+        # Programmatic splitter restoration must not overwrite the saved proportions.
         split.splitterMoved.connect(lambda _pos,_index:self._remember_split('horizontal'))
         self.editor_split.splitterMoved.connect(
             lambda _pos,_index:self._remember_split('vertical'))
@@ -298,8 +286,7 @@ class StructureEditor(W.QWidget):
             prefs.child_zoom=new
         else:
             raise ValueError(f'Unknown gallery: {which}')
-        # The other bank pages pick up these shared values when activated,
-        # avoiding expensive redraws of hidden galleries.
+        # Hidden bank pages apply the shared zoom when next shown.
         self.apply_shared_gallery_zooms(repopulate=True)
 
     def apply_shared_gallery_zooms(self,*,repopulate=False):
@@ -352,11 +339,8 @@ class StructureEditor(W.QWidget):
         return self.host.renderer()
 
     def change_tilesheet(self,*args):
-        """A tilesheet choice applies to the whole gallery, not only preview."""
-        if self.host.document:
-            self.populate_gallery()
-            self.draw_current()
-            self._update_selected_child_preview()
+        """Apply the bank's tilesheet to every structure type in that bank."""
+        self.owner.parent_panel.set_tilesheet(self.bank,self.world_box.currentData())
 
     def reload(self,*,gallery=True):
         if not self.host.document:return
@@ -405,12 +389,7 @@ class StructureEditor(W.QWidget):
         return icon
 
     def populate_brush_gallery(self,*args,reset_scroll=False):
-        """Update child thumbnails in place so painting never jumps the palette.
-
-        A parent-reference change usually affects the 'already present' dots,
-        not the available ID list. Avoid replacing QListWidgetItems in that
-        case: Qt's setCurrentItem can scroll the gallery to a distant brush.
-        """
+        """Reuse child-gallery items to preserve selection and scroll position."""
         if self.brush_gallery is None or not self.host.document:return
         idx=self._index()
         childkind=LAYERS[LAYERS.index(self.kind)+1]
@@ -442,16 +421,15 @@ class StructureEditor(W.QWidget):
             else:
                 item=gallery.item(i)
                 version=self._renderer().image_version(self.bank,childkind,ident)
-                icon_key=(version,ident in already,self.child_gallery_zoom)
+                icon_key=(world,version,ident in already,self.child_gallery_zoom)
                 if item.data(C.Qt.ItemDataRole.UserRole+1)!=icon_key:
                     item.setIcon(icon)
             item.setData(C.Qt.ItemDataRole.UserRole+1,
-                         (self._renderer().image_version(self.bank,childkind,ident),
+                         (world,self._renderer().image_version(self.bank,childkind,ident),
                           ident in already,self.child_gallery_zoom))
             item.setToolTip(f'{childkind} ${ident:0{digits}X} · '
                             f'{already[ident]} placement(s) in this structure · '
                             f'{idx.count(self.bank,childkind,ident):,} in stored levels')
-            # setSelected does not call Qt's ensure-current-item-visible.
             if item.isSelected() != (ident==self.brush):
                 item.setSelected(ident==self.brush)
         gallery.blockSignals(False)
@@ -459,8 +437,7 @@ class StructureEditor(W.QWidget):
         if reset_scroll:
             scroll.setValue(0)
         elif rebuild:
-            # A filtered gallery can need rebuilding. Restore the old viewport
-            # after Qt computes its batched layout as well as immediately.
+            # Preserve scroll position across filtered-list rebuilds.
             scroll.setValue(min(old_scroll,scroll.maximum()))
             C.QTimer.singleShot(0,lambda val=old_scroll,sb=scroll:
                                 sb.setValue(min(val,sb.maximum())))
@@ -560,8 +537,7 @@ class StructureEditor(W.QWidget):
         p=scene.addPixmap(pil_pixmap(image))
         p.setZValue(0)
         scene.setSceneRect(0,0,image.width,image.height)
-        # The special $19 metatile is a component of a void entrance.
-        # Highlight the actual occurrences in every higher-level preview.
+        # Mark $19 metatile occurrences throughout the definition hierarchy.
         for vx,vy in void_metatile_cells(idx,bank,kind,ident):
             pen=G.QPen(G.QColor('#B76BFA'),2.0)
             pen.setCosmetic(True)
@@ -587,13 +563,11 @@ class StructureEditor(W.QWidget):
             self.populate_brush_gallery()
         self.preview_image_size=image.size
         if self.preview_preferred is None:
-            # Artwork fit is independent from gallery thumbnail zoom and splitters.
             self.preview_preferred=(2 if image.width>=128 else 4 if image.width>=16 else 8)
         self._queue_preview_fit()
         if self._hover_coords is not None:
             self.preview_hovered(*self._hover_coords)
         if idx.count(bank,kind,ident)>0:
-            # Record is in use; a change to it affects ALL placements.
             count_label=f'Used in {idx.count(bank,kind,ident):,} placements.'
         else:count_label='Currently unreferenced.'
         data=idx.raw(bank,kind,ident)
@@ -608,8 +582,7 @@ class StructureEditor(W.QWidget):
             info+='\nDirect child references:\n'
             for i,c in enumerate(idx.children(bank,kind,ident)):
                 info+=f'  slot {i}: {ck} ${c:03X}\n'
-        # Only show unique stages here, not individual coordinates. The
-        # index maintains this information incrementally for painting edits.
+        # List unique stages from the reference index, without placement coordinates.
         levels=idx.usages(bank,kind,ident)
         info+='\nLevels containing this definition:\n'
         info+=''.join(f'  {LEVELS[level][0]}\n' for level in sorted(levels)) if levels else '  None\n'
@@ -645,7 +618,6 @@ class StructureEditor(W.QWidget):
                     if childkind=='VDP tile' else f'{childkind} ${ident:02X}')
         try:
             pic=self._renderer().render(self.bank,childkind,ident,self.world_box.currentData())
-            # Child-brush preview (not the selected parent) shows void outlines.
             marked=void_thumbnail(pic,void_metatile_cells(self._index(),self.bank,childkind,ident),
                                   pic.width,pic.height)
             self.selected_child_preview.set_artwork(pil_pixmap(marked))
@@ -725,8 +697,6 @@ class StructureEditor(W.QWidget):
         if self.kind=='VDP tile':return
         if not self._preview_control_held():
             return  # Unmodified click only selects; double-click opens a child.
-        # Shared-definition edits intentionally apply immediately to all
-        # references. The former per-paint confirmation is suppressed.
         try:
             self.host.perform_edit('paint_structure',self.bank,self.kind,self.id,slot,self.brush)
         except EditError as exc:
@@ -736,8 +706,6 @@ class StructureEditor(W.QWidget):
         """Browse on a normal double-click, never on Ctrl+click painting."""
         if self.kind=='VDP tile' or not isinstance(data,tuple) or data[0]!='child':
             return
-        # PixelView already rejects Ctrl+double-click before emitting this
-        # signal, so stale key-focus state must not suppress normal navigation.
         self.owner.navigate(self.kind,data[2])
 
 
@@ -756,8 +724,6 @@ class StructureBank(W.QWidget):
             pane=StructureEditor(host,self,bank,kind)
             self.panes.append(pane)
             self.tabs.addTab(pane,kind+'s' if kind not in ('VDP tile',) else '8×8 tiles')
-        # setCornerWidget uses the *same row* as the layer tabs. There is no
-        # second bank-tab row and no extra bank-selection toolbar.
         self.bank_selector=W.QComboBox()
         self.bank_selector.setObjectName('structureBankSelector')
         self.bank_selector.setToolTip('Select terrain definition bank')
@@ -780,8 +746,7 @@ class StructureBank(W.QWidget):
         if index>=0:
             pane=self.panes[index]
             pane.apply_shared_gallery_zooms()
-            # On a bank/tab switch Qt does not know the final page geometry
-            # until the event loop has shown the new page.
+            # Restore split sizes after the tab receives its final geometry.
             C.QTimer.singleShot(0,pane.apply_shared_splitters)
             if self.host.document:
                 pane.reload()
@@ -801,10 +766,9 @@ class StructuresPanel(W.QWidget):
         self.history=StructureHistory(max_depth=128)
         self._suppress_history=False
         self.view_preferences={kind:StructureViewPreferences() for kind in LAYERS}
+        self.tilesheet_worlds={bank:worlds[0] for bank,worlds in BANK_WORLDS.items()}
         lay=W.QVBoxLayout(self)
         lay.setContentsMargins(6,6,6,6)
-        # Bank selection is embedded at the left of the structure-type tabs
-        # (QTabWidget.TopLeftCorner), not another full-width tab row.
         self.tabs=W.QStackedWidget()
         self.bank_panels=[]
         for bank in (5,6,7):
@@ -813,12 +777,8 @@ class StructuresPanel(W.QWidget):
             self.tabs.addWidget(panel)
         self.tabs.currentChanged.connect(self.refresh_current)
         lay.addWidget(self.tabs,1)
-        # The dropdown is duplicated in each bank's tab corner to keep it on
-        # the same row as the structure tabs. All copies must display the
-        # *active* bank, never the bank that owns their (possibly hidden) page.
+        # Each bank page owns a dropdown; all must track the active bank.
         self._sync_bank_selectors(5)
-        # Browser-style history shortcuts are active only while the user is
-        # interacting with the Structures panel, not other editor screens.
         self.back_shortcut=G.QShortcut(G.QKeySequence('Alt+Left'),self)
         self.back_shortcut.setContext(C.Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.back_shortcut.activated.connect(self.go_back)
@@ -826,14 +786,33 @@ class StructuresPanel(W.QWidget):
         self.forward_shortcut.setContext(C.Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.forward_shortcut.activated.connect(self.go_forward)
 
-    def _sync_bank_selectors(self, bank):
-        """Keep all three tab-corner dropdowns in sync with the active bank.
+    def set_tilesheet(self,bank,world):
+        """Synchronise the preview palette across a bank's structure editors."""
+        if bank not in self.tilesheet_worlds or world not in BANK_WORLDS[bank]:
+            return
+        if self.tilesheet_worlds[bank]==world:
+            return
+        self.tilesheet_worlds[bank]=world
+        bank_panel=self.bank_panels[(5,6,7).index(bank)]
+        for pane in bank_panel.panes:
+            selector=pane.world_box
+            new_index=selector.findData(world)
+            if new_index>=0 and new_index!=selector.currentIndex():
+                with C.QSignalBlocker(selector):
+                    selector.setCurrentIndex(new_index)
+            if hasattr(pane,'_brush_thumb_cache'):
+                pane._brush_thumb_cache_key=None
+                pane._brush_thumb_cache.clear()
+        # Inactive structure types redraw with this tilesheet when shown.
+        if self.host.document and self.tabs.currentWidget() is bank_panel:
+            active=bank_panel.tabs.currentWidget()
+            if active is not None:
+                active.populate_gallery()
+                active.draw_current()
+                active._update_selected_child_preview()
 
-        Each QTabWidget owns its own combo. Without this, a combo on a hidden
-        bank page retains the bank the user *left it for*. Returning to that
-        page can show a stale label and prevent selecting that bank again.
-        Block signals during synchronisation to avoid recursive bank changes.
-        """
+    def _sync_bank_selectors(self, bank):
+        """Update each bank-selector widget without triggering another switch."""
         for bank_panel in self.bank_panels:
             selector=bank_panel.bank_selector
             index=selector.findData(bank)
@@ -864,7 +843,6 @@ class StructuresPanel(W.QWidget):
     def record_if_active(self,pane=None):
         if self._suppress_history or not self.host.document:
             return
-        # Off-screen ID changes should not pollute the user's browsing path.
         if self.host.tabs.currentWidget() is not self:
             return
         if pane is not None and self.tabs.currentWidget().tabs.currentWidget() is not pane:
@@ -917,8 +895,6 @@ class StructuresPanel(W.QWidget):
     def refresh_current(self,index=None):
         if index is None:index=self.tabs.currentIndex()
         if index>=0:
-            # Covers any future programmatic bank switch that bypasses
-            # select_bank(), including a direct QStackedWidget change.
             self._sync_bank_selectors(self.bank_panels[index].bank)
             if self.host.document:
                 self.bank_panels[index].refresh_current()

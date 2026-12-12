@@ -1,7 +1,4 @@
-"""Optional end-to-end Qt repaint checks with a user-supplied game ROM.
-
-QT_QPA_PLATFORM=offscreen PSYCHO_FOX_ROM=/path/to/game.sms python -m pytest
-"""
+"""Offscreen incremental-repaint checks using an external game ROM."""
 import os
 import sys
 from pathlib import Path
@@ -14,8 +11,8 @@ from PyQt6 import QtWidgets as W
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from qt_app import MainWindow
-from qt_theme import use_theme
+from pfox.gui.qt_app import MainWindow
+from pfox.gui.qt_theme import use_theme
 
 ROM=Path(os.environ.get('PSYCHO_FOX_ROM','/nonexistent/PsychoFox.sms'))
 

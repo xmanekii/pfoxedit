@@ -1,13 +1,12 @@
-#!/usr/bin/env python3
-"""Shared Qt widgets and pixel-art presentation primitives."""
+"""Reusable Qt controls and pixel-art presentation widgets."""
 from __future__ import annotations
 from math import ceil
 
 from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 
-from qt_graphics import pil_pixmap
-from gui_geometry import fit_nearest
-from brush_gallery_logic import grid_columns, CELL_HEIGHT
+from pfox.gui.qt_graphics import pil_pixmap
+from pfox.support.gui_geometry import fit_nearest
+from pfox.support.brush_gallery_logic import grid_columns, CELL_HEIGHT
 
 
 
@@ -53,11 +52,7 @@ def scene_text(scene,x,y,text,color='#F5F5F5',size=10,weight=True,z=25):
 
 
 def palette_icon(pixmap,*,border='#A276DF',size=52):
-    """Nearest-neighbour thumbnail with a visible categorical outline.
-
-    No pixmap is ever stretched independently in X/Y: aspect is preserved.
-    The thumbnail is only a preview, not a ROM graphic modification.
-    """
+    """Draw an aspect-preserving icon with a contrasting selection outline."""
     image=G.QPixmap(size,size)
     image.fill(G.QColor('#222222'))
     painter=G.QPainter(image)
@@ -84,13 +79,7 @@ def resized_tile_preview(image,box=(72,72)):
 
 
 class ResponsiveBrushGrid(W.QListWidget):
-    """Dense, vertically scrollable palette that reflows after every resize.
-
-    Qt can resize a QListWidget before its *viewport* has acquired its new
-    width.  Measuring the viewport once in resizeEvent left the old wide grid
-    in place when a splitter was dragged back to a narrower position.  The
-    viewport resize event and a queued final pass both correct that ordering.
-    """
+    """Wrap palette items to the viewport width, including after splitter moves."""
     def __init__(self,parent=None):
         super().__init__(parent)
         self.setViewMode(W.QListView.ViewMode.IconMode)
@@ -161,8 +150,7 @@ class ResponsiveBrushGrid(W.QListWidget):
             self.setGridSize(desired)
         if viewport_width!=self._last_viewport_width:
             self._last_viewport_width=viewport_width
-            # Reposition existing items immediately; a delayed Adjust layout
-            # could otherwise leave columns outside the smaller viewport.
+            # Relayout against the current viewport rather than a cached width.
             self.doItemsLayout()
 
 
@@ -270,8 +258,7 @@ class CompactObjectGrid(W.QListWidget):
         self._resize_grid()
 
     def _resize_grid(self):
-        # The viewport can lag one event behind the outer widget during a
-        # splitter drag; the queued pass above reads its final width.
+        # Repeat after resize events to use the viewport's settled width.
         width=max(1,self.viewport().width())
         columns=max(1,width//self.CELL_WIDTH)
         count=self.count()
@@ -360,7 +347,7 @@ class PixelView(W.QGraphicsView):
         self.setScene(W.QGraphicsScene(self))
         self.setDragMode(W.QGraphicsView.DragMode.ScrollHandDrag)
         self.setRenderHints(G.QPainter.RenderHint.TextAntialiasing)
-        # Nearest-neighbour pixel artwork: NEVER smooth scaled pixmaps.
+        # Keep the scaled pixel grid sharp.
         self.setRenderHint(G.QPainter.RenderHint.SmoothPixmapTransform,False)
         self.setViewportUpdateMode(W.QGraphicsView.ViewportUpdateMode.BoundingRectViewportUpdate)
         self.setTransformationAnchor(W.QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -372,7 +359,6 @@ class PixelView(W.QGraphicsView):
         self.setMinimumSize(320,290)
         self.scale_factor=1.0
         self._pan_pos=None
-        # Optional, editor-specific predicate. Structure browsing doesn't drag.
         self.drag_predicate=None
         self._drag_candidate=None
         self._drag_active=False
@@ -409,8 +395,7 @@ class PixelView(W.QGraphicsView):
         super().mousePressEvent(event)
 
     def _click_data(self,point):
-        # Ignore the cursor ghost and visual decorations. Find an underlying
-        # tagged object even when another item sits visually above it.
+        # Pick tagged objects underneath cursor decorations and guides.
         for item in self.scene().items(point):
             node=item
             while node is not None:
@@ -422,8 +407,7 @@ class PixelView(W.QGraphicsView):
 
     def mouseDoubleClickEvent(self,event):
         if event.button()==C.Qt.MouseButton.LeftButton:
-            # Ctrl+click is paint, never navigation; the first press has
-            # already applied the paint in mousePressEvent.
+            # Suppress navigation for a paint gesture.
             if not event.modifiers() & C.Qt.KeyboardModifier.ControlModifier:
                 p=self.mapToScene(event.position().toPoint())
                 self.double_clicked.emit(p.x(),p.y(),self._click_data(p))

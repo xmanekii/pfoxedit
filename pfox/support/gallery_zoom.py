@@ -1,7 +1,7 @@
 """Zoom geometry for the Structures definition and child-brush galleries.
 
-Each bank/layer editor owns its zoom value; 100% reproduces the original
-thumbnail and cell sizes. This module is deliberately Qt-independent.
+Zoom is shared between banks for each structure type. At 100%, the
+original thumbnail and cell dimensions are preserved.
 """
 from __future__ import annotations
 

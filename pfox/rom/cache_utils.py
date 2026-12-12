@@ -1,4 +1,4 @@
-"""Small bounded caches scoped to a document/model, never to all instances."""
+"""Per-instance bounded memoisation helpers."""
 from functools import lru_cache, update_wrapper
 
 

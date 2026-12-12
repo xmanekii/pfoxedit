@@ -1,4 +1,4 @@
-"""Neutral grayscale Qt Fusion palette; only Qt's built-in widgets/styles."""
+"""Dark Fusion palette for the application widgets."""
 from __future__ import annotations
 from PyQt6 import QtGui, QtWidgets
 

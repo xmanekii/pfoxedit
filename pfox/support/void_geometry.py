@@ -1,4 +1,4 @@
-"""Locate ROM metatile $19 in any terrain definition (no Qt dependency).
+"""Locate metatile $19 within terrain definitions.
 
 A hidden void entrance is made of *two adjacent* $19 metatiles. Marking a
 single $19 as a potential component is useful when painting structures, but
@@ -6,7 +6,7 @@ is not a claim that every single metatile is a complete entrance.
 """
 from __future__ import annotations
 from functools import lru_cache
-from structure_library import LAYERS, child_boxes
+from pfox.rom.structure_library import LAYERS, child_boxes
 
 
 def void_metatile_cells(index, bank:int, kind:str, ident:int) -> tuple[tuple[int,int],...]:
@@ -32,7 +32,7 @@ def void_metatile_cells(index, bank:int, kind:str, ident:int) -> tuple[tuple[int
 def void_thumbnail(image, cells, width:int, height:int, *, fractional=False):
     """Letterboxed tile thumbnail with per-$19 purple *outline* overlays."""
     from PIL import ImageDraw
-    from gui_geometry import fit_nearest, thumbnail_letterbox
+    from pfox.support.gui_geometry import fit_nearest, thumbnail_letterbox
     thumb=thumbnail_letterbox(image,width,height,fractional=fractional)
     if not cells:
         return thumb

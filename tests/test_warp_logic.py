@@ -1,13 +1,13 @@
-"""Direct tests of bank-$0B warp-table editing, including export/reopen."""
+"""Warp-rule encoding, range calculation, and ROM export tests."""
 from pathlib import Path
 import sys
 import pytest
 HERE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(HERE))
-from warp_logic import (read_warp_settings,validate_settings,level_ranges,destination,
+from pfox.rom.warp_logic import (read_warp_settings,validate_settings,level_ranges,destination,
                         format_ranges, WarpLogicError, THRESHOLD_OFFSET,BASE_IMMEDIATE_OFFSET)
-from editor_core import EditorDocument, EditError, checksum
-from structure import LEVELS
+from pfox.rom.editor_core import EditorDocument, EditError, checksum
+from pfox.rom.structure import LEVELS
 ROM=Path('/mnt/data/Psycho Fox.sms')
 if not ROM.exists():
     pytest.skip('Original Psycho Fox ROM unavailable',allow_module_level=True)
@@ -34,13 +34,12 @@ def test_seven_thresholds_are_ordered_and_in_byte_range():
         validate_settings((1,2,3,4,5,6,256),0x15)
     # User may collapse a group by making two equal thresholds.
     assert validate_settings((1,2,2,4,5,6,7),0x15)
-    # Normal-stage destinations are supported by the original engine.
     assert validate_settings((1,2,4,5,8,11,16),0x11)
     assert validate_settings((1,2,4,5,8,11,16),0x00)
     # Index $1D and above have no original level descriptor.
     with pytest.raises(WarpLogicError,match='undefined level'):
         validate_settings((1,2,4,5,8,11,16),0x16)
-    # Legacy strict mode remains available for explicitly warp-only callers.
+    # Strict mode accepts warp layouts only.
     with pytest.raises(WarpLogicError,match='outside warp layouts'):
         validate_settings((1,2,4,5,8,11,16),0x11,strict_targets=True)
 
@@ -94,7 +93,7 @@ def test_invalid_warp_edit_leaves_undo_stack_and_rom_intact():
 
 
 def test_void_inspector_uses_new_base_offset_not_original_constant():
-    from overlays import warp_layout_for_stage,parse_level
+    from pfox.rom.overlays import warp_layout_for_stage,parse_level
     doc=EditorDocument(ROM_BYTES)
     doc.update_warp_logic((1,2,4,5,8,11,0xFF),0x16)
     patch=doc.build_rom()
@@ -109,7 +108,7 @@ def test_void_inspector_uses_new_base_offset_not_original_constant():
 
 
 def test_normal_destination_preview_and_no_negative_warp_numbers():
-    from warp_logic import destination_name, destination_label
+    from pfox.rom.warp_logic import destination_name, destination_label
     names=[name for name,_ in LEVELS[:21]]
     thresholds=(1,2,4,5,8,11,16)
     # Base $11 produces a mixture of normal levels and warp layouts.
@@ -126,7 +125,7 @@ def test_normal_destination_preview_and_no_negative_warp_numbers():
 
 
 def test_normal_only_mapping_export_reopen_and_undo(tmp_path):
-    from overlays import parse_level
+    from pfox.rom.overlays import parse_level
     doc=EditorDocument(ROM_BYTES)
     original=doc.build_rom()
     thresholds=(1,2,4,5,8,11,16)
@@ -156,7 +155,7 @@ def test_normal_only_mapping_export_reopen_and_undo(tmp_path):
 
 
 def test_void_inspector_direct_to_stage_6_3_does_not_read_warp_exits(monkeypatch):
-    import overlays
+    from pfox.rom import overlays
     doc=EditorDocument(ROM_BYTES)
     doc.update_warp_logic((1,2,4,5,8,11,16),0x11)
     patched=doc.build_rom()

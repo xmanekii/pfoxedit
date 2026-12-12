@@ -12,7 +12,7 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-from structure import BANK_TABLES, WORLD_BANK, LEVELS, PsychoFox
+from pfox.rom.structure import BANK_TABLES, WORLD_BANK, LEVELS, PsychoFox
 
 LAYERS = ('Screen', 'Halfscreen', 'Quarterscreen', 'Strip', 'Metatile', 'VDP tile')
 BANK_WORLDS = {5: ('1', '2'), 6: ('3', '4', '6'), 7: ('5', '7', 'warp')}
@@ -43,7 +43,6 @@ class LibraryIndex:
         self._level_screens={}
         for bank in BANK_WORLDS:
             tables=BANK_TABLES[bank]
-            # Layouts of contiguous tables limit the valid ID space.
             capacities=(
                 (tables[1]-tables[0])//2,
                 (tables[2]-tables[1])//2,
@@ -63,7 +62,7 @@ class LibraryIndex:
                     off=bank*0x4000+at-0x8000
                     data=rom[off:off+BYTES_PER_RECORD[depth]]
                     if depth==4:
-                        # Four VDP words; preserve per-word attributes separately.
+                        # Keep the VDP attribute bits for each tile word.
                         children=tuple(int.from_bytes(data[k:k+2],'little')&0x1FF
                                        for k in range(0,8,2))
                     else:
@@ -201,8 +200,7 @@ class LibraryIndex:
             children=tuple(raw)
         before=self._defs[bank][kind][ident]
         if before==children:
-            # A word could differ only in its display attribute bits. Its
-            # expanded reference counts are unchanged, but raw ROM matters.
+            # Tile attributes change artwork without changing reference IDs.
             if self.rom==rom:return self
             new=object.__new__(LibraryIndex)
             new.__dict__=dict(self.__dict__)
@@ -346,12 +344,9 @@ class LibraryRenderer:
                     if before!=after or (kind=='Metatile'
                                           and old.raw(bank,kind,ident)
                                           !=new_index.raw(bank,kind,ident)):
-                        # Metatiles store 9-bit tile IDs plus VDP display
-                        # attributes. A flip/palette/priority change can
-                        # alter the rendered image without changing the ID.
+                        # Invalidate art for VDP attribute changes as well as tile IDs.
                         changed.add((bank,depth,ident))
-            # Propagate bottom-up. A screen using a modified child is invalid,
-            # but an unrelated screen/tilesheet retains the exact same pixels.
+            # Invalidate ancestor artwork, leaving unrelated definitions cached.
             for depth in range(len(LAYERS)-2,-1,-1):
                 child_ids={ident for b,d,ident in changed if b==bank and d==depth+1}
                 if not child_ids:continue
@@ -368,8 +363,7 @@ class LibraryRenderer:
             if key[:3] in affected:
                 image=self._images.pop(key)
                 self._image_bytes-=image.width*image.height*3
-        # Existing model() instances are used for tile graphics only; no
-        # structure artwork is read from their stale hierarchy after edits.
+        # Reuse decoded graphics, but read definition references from the new index.
 
     def model(self,world_key):
         key=str(world_key)

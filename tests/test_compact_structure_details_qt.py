@@ -1,4 +1,4 @@
-"""Optional offscreen GUI checks for the compact Structures detail pane."""
+"""Offscreen checks for the Structures inspector layout."""
 import os
 import sys
 from pathlib import Path
@@ -12,9 +12,9 @@ from PyQt6 import QtWidgets as W
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from qt_app import MainWindow
-from qt_theme import use_theme
-from structure import LEVELS
+from pfox.gui.qt_app import MainWindow
+from pfox.gui.qt_theme import use_theme
+from pfox.rom.structure import LEVELS
 from devtools.synthetic_rom import synthetic_rom
 
 
@@ -39,8 +39,7 @@ def test_compact_details_preview_and_unique_level_list(tmp_path):
         assert not hasattr(pane,'brush_status')
         assert pane.selected_child_preview.maximumHeight()>210
         assert pane.selected_child_preview.sizePolicy().verticalPolicy()==W.QSizePolicy.Policy.Expanding
-        # The brush identifier belongs in the heading row, not on a separate
-        # line separated by tall empty gaps. The artwork fills the rest.
+        # The brush ID and heading share a row; artwork fills the remaining space.
         heading=next(label for label in pane.selected_area.findChildren(W.QLabel)
                      if label.text()=='Selected substructure to draw')
         name=pane.selected_child_name

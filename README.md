@@ -2,7 +2,7 @@
 
 **pfoxedit** is a graphical level editor for **Psycho Fox** on the Sega Master System, using Python and PyQt6.
 
-It lets you edit stages and the game's shared terrain structures, place objects, adjust void-warp rules, and export and editted ROM.
+It lets you edit stages and the game's shared terrain structures, place objects, adjust void-warp rules, and export an edited ROM or a full-resolution level image.
 
 **Tutorial:** [manekii.net/psychofox](https://manekii.net/psychofox)
 

@@ -1,16 +1,15 @@
-#!/usr/bin/env python3
-"""Warp-data and ROM-space inspection panels."""
+"""Warp rules and ROM-space inspection panels."""
 from __future__ import annotations
 
 from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 
-from editor_core import EditError, REPACK_REGIONS
-from structure import LEVELS
-from warp_logic import validate_settings, format_ranges, format_ranges_aligned, WarpLogicError
+from pfox.rom.editor_core import EditError, REPACK_REGIONS
+from pfox.rom.structure import LEVELS
+from pfox.rom.warp_logic import validate_settings, format_ranges, format_ranges_aligned, WarpLogicError
 
 
 
-from ui_widgets import hex_spin, qlabel, section_label
+from pfox.gui.ui_widgets import hex_spin, qlabel, section_label
 
 class GameDataPanel(W.QWidget):
     """ROM-backed global rules, currently the void/warp stage-selection code."""
@@ -28,7 +27,6 @@ class GameDataPanel(W.QWidget):
         title.setFont(font)
         layout.addWidget(title)
 
-        # Use separate labels because Qt rich text collapses literal newlines.
         entrance=qlabel('The warp void entrance consists of two horizontally adjacent '
                         'void tiles (metatile $19).')
         entrance.setWordWrap(True)
@@ -39,8 +37,7 @@ class GameDataPanel(W.QWidget):
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
 
-        # All eight byte parameters belong to the same rules group, while the
-        # offset is visually separated from the seven threshold comparisons.
+        # The destination offset is a separate parameter, not a threshold.
         group=W.QGroupBox('Warp thresholds')
         group_layout=W.QVBoxLayout(group)
         group_layout.setSpacing(12)
@@ -90,8 +87,7 @@ class GameDataPanel(W.QWidget):
         self.preview.setMargin(10)
         self.preview.setStyleSheet('border: 1px solid palette(mid); border-radius: 4px; '
                                    'background: palette(base);')
-        # A QLabel's sizeHint tracks its lines exactly. Unlike a text editor,
-        # it doesn't reserve empty space or create a second scrollbar.
+        # A label expands only to the height of the destination summary.
         layout.addWidget(self.preview)
         self.message=qlabel('')
         self.message.setWordWrap(True)
@@ -130,12 +126,11 @@ class GameDataPanel(W.QWidget):
         try:
             validate_settings(thresholds,base)
         except WarpLogicError:
-            # Undefined destinations are explicitly shown in the preview.
             self.write_button.setEnabled(False)
             return
         try:
             if self.host.document is not None:
-                self.host.document.warp_settings()  # Verify ROM-site compatibility.
+                self.host.document.warp_settings()  # Validate the target ROM instructions.
         except EditError as exc:
             self.message.setText('Warp editing unavailable: '+str(exc))
             self.message.setVisible(True)
@@ -302,8 +297,7 @@ class AllocationPanel(W.QWidget):
         try:
             plan=doc.plan_operation('repack_lists',kind)
             changes=plan['relocations']
-            # Show the user exactly what will be rewritten, including the
-            # case where original positions stay but payloads are re-packed.
+            # Describe both relocated and compacted record lists.
             old=doc.allocation_report()['rows']
             before={r['level']:r for r in old if r['kind']==kind}
             from copy import copy
@@ -331,7 +325,7 @@ class AllocationPanel(W.QWidget):
                       W.QMessageBox.StandardButton.Yes|W.QMessageBox.StandardButton.No,
                       W.QMessageBox.StandardButton.No)
             if answer!=W.QMessageBox.StandardButton.Yes:return
-            doc.repack_lists(kind)  # already explicitly confirmed above
+            doc.repack_lists(kind)
             self.host.changed()
             self.reload()
         except (ValueError,EditError) as exc:

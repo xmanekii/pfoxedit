@@ -1,4 +1,4 @@
-"""ROM-byte-level tests for the PyQt editor's independent editing engine."""
+"""ROM-byte editing and pointer-integrity tests."""
 from pathlib import Path
 import os
 import sys
@@ -6,11 +6,11 @@ import pytest
 
 PROJECT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(PROJECT))
-from editor_core import (EditorDocument,EditError,checksum,physical,POOL1,POOL4,
+from pfox.rom.editor_core import (EditorDocument,EditError,checksum,physical,POOL1,POOL4,
                          read_pointer,quantize_x,xy_to_game_y)
-from structure import PsychoFox, BANK_TABLES
-from structure_library import LibraryIndex
-from overlays import parse_level,egg_tiles_for_level,warp_layout_for_stage
+from pfox.rom.structure import PsychoFox, BANK_TABLES
+from pfox.rom.structure_library import LibraryIndex
+from pfox.rom.overlays import parse_level,egg_tiles_for_level,warp_layout_for_stage
 
 ROM=Path(os.environ.get('PSYCHO_FOX_ROM',
                 str(PROJECT/'Psycho Fox.sms' if (PROJECT/'Psycho Fox.sms').exists() else '/mnt/data/Psycho Fox.sms')))

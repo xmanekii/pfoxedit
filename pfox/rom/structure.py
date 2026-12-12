@@ -11,13 +11,13 @@ IMPORTANT: the layout matching the validated World 1 atlas is:
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from cache_utils import instance_lru_cache
+from pfox.rom.cache_utils import instance_lru_cache
 from collections import Counter
 from pathlib import Path
 import colorsys
 
 from PIL import Image, ImageDraw
-from rom_assets import rebuild
+from pfox.rom.rom_assets import rebuild
 
 BANK_SIZE = 0x4000
 SCREEN_W, SCREEN_H = 256, 224
@@ -61,7 +61,7 @@ class Descriptor:
 
     @property
     def records(self):
-        # Physical storage includes an ordinary end section and a spare/guard.
+        # The final stored record is a spare guard after the playable END section.
         return self.sections + 2
 
     @property
@@ -107,8 +107,7 @@ class PsychoFox:
         self.vram, cram = rebuild(self.rom, self.world)
         self.palette = [((c & 3) * 85, ((c >> 2) & 3) * 85, ((c >> 4) & 3) * 85)
                         for c in cram]
-        # Every cached item below is bank/VRAM/palette-specific. Invalidating on
-        # selection avoids accidentally interpreting the same ID in another bank.
+        # Decoded graphics depend on bank, VRAM mapping, and selected palette.
         for cached in (self.screen, self.pattern, self.render_screen,
                        self.render_level, self.render_id_level,
                        self.occurrence_counts):

@@ -1,12 +1,12 @@
-"""Pixel-art aspect-ratio and snapping tests run without Qt."""
+"""Pixel-art aspect-ratio and placement-snapping tests."""
 from PIL import Image
-from gui_geometry import fit_nearest,thumbnail_letterbox,snap_for_tool
+from pfox.support.gui_geometry import fit_nearest,thumbnail_letterbox,snap_for_tool
 
 
 def test_strip_aspect_ratio_is_preserved():
     image=Image.new('RGB',(16,112),(255,100,50))
     thumb=thumbnail_letterbox(image,76,68)
-    # Old editor distorted 16×112 into 76×68; the new strip is 9×68.
+    # The narrow strip keeps its aspect ratio when letterboxed.
     assert thumb.size==(76,68)
     assert thumb.getpixel((0,0))==(28,28,28)
     child=fit_nearest(image,76,68)

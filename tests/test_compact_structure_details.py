@@ -1,4 +1,4 @@
-"""Per-level definition references used by the compact Structures detail pane."""
+"""Reference-index coverage for the Structures inspector."""
 from pathlib import Path
 import sys
 
@@ -6,8 +6,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 
 from devtools.synthetic_rom import synthetic_rom
-from structure import LEVELS
-from structure_library import LibraryIndex, LAYERS, bank_for_level
+from pfox.rom.structure import LEVELS
+from pfox.rom.structure_library import LibraryIndex, LAYERS, bank_for_level
 
 
 def test_usages_provide_unique_level_names_without_coordinates():

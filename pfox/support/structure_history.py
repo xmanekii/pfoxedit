@@ -1,6 +1,6 @@
 """Bounded browser-style navigation history for bank-local structure definitions.
 
-A location is (ROM bank, definition type, definition ID). View-only choices
+A location is (ROM bank, definition type, definition ID). Presentation choices
 such as the tilesheet and scroll position do not create history entries.
 """
 from __future__ import annotations

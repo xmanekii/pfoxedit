@@ -1,6 +1,6 @@
 """Visual-only egg-spawn anchors for reuse of ordinary enemy sprite recipes.
 
-Neither function edits ROM coordinates, enemy placement recipes, or gameplay.
+These offsets affect presentation only.
 """
 
 

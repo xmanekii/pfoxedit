@@ -1,8 +1,4 @@
-"""Pure-Python pixel-art sizing and coordinate helpers for the Qt frontend.
-
-Keeping these rules independent of Qt makes it possible to regression-test
-pixel geometry even on headless systems without a GUI toolkit installed.
-"""
+"""Pixel-art sizing and placement-coordinate helpers."""
 from __future__ import annotations
 from PIL import Image
 

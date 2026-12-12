@@ -1,15 +1,8 @@
-"""ROM-safe editable model for the original 256 KiB Psycho Fox cartridge.
+"""ROM editing and serialization for 256 KiB Psycho Fox cartridges.
 
-No Qt imports. This file is testable on its own and can outlive the UI.
-
-Important scope:
-* References use the ORIGINAL bank-local definition tables and 8-bit IDs.
-* Direct structure edits are deliberately shared across every use of that ID.
-* Egg assignments live in their own placement tables; the legacy void helper
-  performs copy-on-write, but there is no longer a direct void paint UI.
-* Expanded enemy, egg and event lists relocate into conservative, observed
-  $FF-only regions, and are repointed. No unrelated byte is overwritten.
-* Original cartridge is never overwritten. Header checksum fixed on export.
+Definitions use bank-local IDs and remain shared between their references.
+Placement lists may relocate only into verified free-space regions. The input
+ROM is immutable; exports are separate files with an updated Sega checksum.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -17,17 +10,16 @@ from copy import deepcopy, copy
 from pathlib import Path
 import hashlib
 
-from structure import BANK_TABLES, LEVELS, PsychoFox
-from structure_library import LibraryIndex, LAYERS, BYTES_PER_RECORD, bank_for_level
-from overlays import EVENT_TYPES, EGG_TYPES
-from warp_logic import (read_warp_settings, validate_settings, WarpLogicError,
+from pfox.rom.structure import BANK_TABLES, LEVELS, PsychoFox
+from pfox.rom.structure_library import LibraryIndex, LAYERS, BYTES_PER_RECORD, bank_for_level
+from pfox.rom.overlays import EVENT_TYPES, EGG_TYPES
+from pfox.rom.warp_logic import (read_warp_settings, validate_settings, WarpLogicError,
                         THRESHOLD_OFFSET, BASE_IMMEDIATE_OFFSET)
 
 ROM_SIZE=0x40000
 POOL1=(0x6D46, 0x7B00)     # bank 1: known all-FF region (eggs + events)
 POOL4=(0x134AA, 0x14000)    # bank 4: known all-FF region (enemies)
-# Original full contiguous placement spans. Retained on editor-exported ROMs
-# even when individual lists have been relocated to the reserve.
+# Canonical placement-list spans, retained when individual lists relocate.
 REPACK_REGIONS={'egg':(0x577D,0x59C6), 'event':(0x5176,0x5753)}
 LIST_TABLES={'enemy':0x12400,'egg':0x5753,'event':0x514C}
 RECORD_SIZES={'enemy':4,'egg':2,'event':8}
@@ -93,7 +85,6 @@ class EditorDocument:
         self.source_path=Path(source_path) if source_path is not None else None
         self.struct_edits:dict[int,int]={}
         self.list_edits:dict[tuple[str,int],list[bytes]]={}
-        # Explicit table-compaction requests; part of undo/redo state.
         self.repack_kinds:set[str]=set()
         self.undo_stack=[]
         self.redo_stack=[]
@@ -102,10 +93,7 @@ class EditorDocument:
         self._library_cache=None
         self.slots={}
         self._init_slots()
-        # Existing edited ROMs may already occupy part of the reserve pools.
-        # Any pointer-referenced list in a pool is protected in its entirety;
-        # new allocations must find a genuinely all-FF unoccupied interval.
-        # Validate the stage hierarchy eagerly, without altering ROM data.
+        # Reserve live lists before scanning verified free-space intervals.
         self._library_cache=LibraryIndex(self.original)
 
     @classmethod
@@ -150,9 +138,7 @@ class EditorDocument:
                                'move_object','remove_object','edit_warp_exit','update_warp_logic',
                                'repack_lists'):
             raise EditError('Unsupported planned edit')
-        # Simple references cannot allocate or relocate data. Validate the
-        # actual encoded write instead of building two copies of the ROM and
-        # traversing every level's definition tree for a speculative change.
+        # Fixed-size reference writes need validation, not speculative reassembly.
         if method_name in ('paint_screen','paint_structure'):
             offset,replacement=(self._screen_write(*args,**kwargs)
                 if method_name=='paint_screen' else self._structure_write(*args,**kwargs))
@@ -163,7 +149,6 @@ class EditorDocument:
         preview.struct_edits,preview.list_edits,preview.repack_kinds=self._snapshot()
         preview.undo_stack=[]
         preview.redo_stack=[]
-        # A speculative edit must never share caches with its parent.
         preview._rom_cache=None
         preview._library_cache=None
         old_rom=self.build_rom()
@@ -279,7 +264,7 @@ class EditorDocument:
                 self.struct_edits[pos]=b
 
     def build_rom(self,*,with_checksum:bool=False)->bytes:
-        # A revision's byte image is immutable. Most UI reads should reuse it.
+        # Cache assembled bytes by revision; discard after an edit.
         if self._rom_cache is not None:
             if with_checksum:
                 out=bytearray(self._rom_cache)
@@ -289,7 +274,7 @@ class EditorDocument:
         out=bytearray(self.original)
         for pos,b in self.struct_edits.items():
             out[pos]=b
-        # Reserve all preexisting lists in these areas, including terminators.
+        # Treat complete lists, including terminators, as occupied.
         reserved={'bank1':[], 'bank4':[]}
         for slot in self.slots.values():
             pool='bank4' if slot.kind=='enemy' else 'bank1'
@@ -320,22 +305,15 @@ class EditorDocument:
             out[table:table+2]=pointer.to_bytes(2,'little')
 
         packed=set()
-        # Egg and event lists each occupy a contiguous original ROM block.
-        # Packing the complete group can distribute reclaimed bytes among
-        # stages without using the FF reserve. Enemy lists are NOT contiguous
-        # in level order and may overlap/share references: never repack their
-        # original blocks blindly.
+        # Egg/event tables are contiguous and can be compacted as a group.
+        # Enemy tables can overlap or alias; they cannot use this strategy.
         for kind in ('egg','event'):
             if kind not in self.repack_kinds:
                 continue
             slots=[self.slots[kind,i] for i in range(21)]
             start,stop=REPACK_REGIONS[kind]
-            # An exported editor ROM can reference relocated copies of some
-            # lists while the original data block remains intact. Allow
-            # repacking them back into that original block, provided ALL
-            # source pointers fall either inside the canonical block or inside
-            # the corresponding conservative FF reserve. Never guess a region
-            # for an unrelated, unfamiliar romhack.
+            # Repack only lists in the canonical block or its verified reserve.
+            # Unknown pointer destinations are not safe to overwrite.
             for slot in slots:
                 within_original=(start<=slot.start and slot.orig_end<=stop)
                 within_pool=(POOL1[0]<=slot.start and slot.orig_end<=POOL1[1])
@@ -347,19 +325,14 @@ class EditorDocument:
                       for i in range(21)]
             blob=b''.join(payloads)
             if len(blob)<=stop-start:
-                # Verify no referenced stage list crosses the original block
-                # boundary. Unreferenced old copies in this well-defined
-                # original group may be replaced by the packed data.
+                # Live lists may not straddle the canonical block boundary.
                 pos=start
                 for level,payload in enumerate(payloads):
                     write_list(kind,level,pos,payload)
                     pos+=len(payload)
                 packed.add(kind)
             else:
-                # If an edit made AFTER repacking causes the aggregate to
-                # overflow, fall back to the normal per-list allocator.
-                # Otherwise enabling repack would permanently prevent users
-                # from adding records, even when the reserve has room.
+                # Fall back to per-list relocation when the packed group grows.
                 pass
 
         for (kind,level),records in sorted(self.list_edits.items(),key=lambda item:(item[0][0],item[0][1])):
@@ -437,8 +410,6 @@ class EditorDocument:
                                  reserve=(pool if start<=pos and pos+size<=end else None)))
         pools=[]
         for name,(lo,hi) in [('bank1',POOL1),('bank4',POOL4)]:
-            # Preserve referenced source lists in either pool, including any
-            # old lists still present in an already-edited input ROM.
             ranges=list(occupied[name])
             for slot in self.slots.values():
                 if (name=='bank4')!=(slot.kind=='enemy'):
@@ -451,7 +422,7 @@ class EditorDocument:
                 if cursor<a:free_intervals.append((cursor,a))
                 cursor=max(cursor,b)
             if cursor<hi:free_intervals.append((cursor,hi))
-            # Only original FF bytes are trusted as allocatable.
+            # Allocate only verified, untouched $FF ranges.
             spans=[]
             for a,b in free_intervals:
                 run=None
@@ -472,7 +443,6 @@ class EditorDocument:
         if self.source_path and path.resolve()==self.source_path.resolve():
             raise EditError('Refusing to overwrite the source ROM. Choose another filename.')
         output=self.build_rom(with_checksum=True)
-        # Final validation catches invalid references prior to touching disk.
         LibraryIndex(output)
         if checksum(output)!=int.from_bytes(output[0x7FFA:0x7FFC],'little'):
             raise EditError('Checksum verification failed')
@@ -561,8 +531,7 @@ class EditorDocument:
         model=self.view(level)
         if not 0<=x<model.descriptors[level].guard_start*256:
             raise EditError('Egg contents X outside normal/END area')
-        # Y is only a UI hint: the ROM's content assignment has no Y field.
-        # No graphics are added, copied or erased.
+        # Egg contents are keyed by X alone; Y is not stored in the ROM.
         if atlas_y is not None and not 0<=atlas_y<672:
             raise EditError('Egg spawn Y outside atlas')
         def action():
@@ -574,7 +543,7 @@ class EditorDocument:
         self._transaction(action)
 
     def place_egg(self,level:int,x:int,atlas_y:int,contents:int|None):
-        """Backward-compatible alias; no longer paints the egg graphic."""
+        """Alias for editing an egg contents record."""
         return self.place_egg_spawn(level,x,atlas_y,contents)
 
     def remove_object(self,kind:str,level:int,ordinal:int):
@@ -753,8 +722,7 @@ class EditorDocument:
                 self.build_rom(),bank,kind,ident)
 
     def _free_id(self,idx,bank,kind):
-        # Uses an existing but currently unreferenced record slot. This is a
-        # conservative *static-layout* test, not proof of no dynamic use.
+        # An unused static reference does not guarantee the engine never reads it.
         for ident in reversed(range(idx.capacity(bank,kind))):
             if idx.count(bank,kind,ident)==0:
                 return ident
@@ -776,8 +744,7 @@ class EditorDocument:
         if node['id']==new_id:return
         parent_off=model.physical(desc.pointer+sec*3+band)
         parent_id=self.build_rom()[parent_off]
-        # Root screen, then child half, quarter, strip. Duplicate only shared
-        # definitions; later edits to the local copy can reuse the same chain.
+        # Copy only shared ancestors along the screen-to-strip reference path.
         for depth,child_slot in enumerate((None,hi,q,st)):
             kind=LAYERS[depth]
             current_idx=self.library()
@@ -788,7 +755,6 @@ class EditorDocument:
                 self._write(new_addr,oldraw)
                 self._write(parent_off,bytes([new]))
                 parent_id=new
-            # Jump into the appropriate child definition using current data.
             if depth==3:
                 addr=physical(model.bank,BANK_TABLES[model.bank][3]+parent_id*7+row)
                 self._write(addr,bytes([new_id]))

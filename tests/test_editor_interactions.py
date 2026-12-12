@@ -5,8 +5,8 @@ import pytest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from editor_interactions import wrap_page,should_paint_screen,subdivision_at
-from structure_library import child_boxes
+from pfox.support.editor_interactions import wrap_page,should_paint_screen,subdivision_at
+from pfox.rom.structure_library import child_boxes
 
 
 def test_page_controls_wrap_in_both_directions():
@@ -39,7 +39,7 @@ def test_subdivision_hit_testing_obeys_cell_boundaries():
 
 
 def test_qt_handlers_are_wired_to_the_stated_contract():
-    source=(ROOT/'ui_levels.py').read_text()+(ROOT/'ui_structures.py').read_text()
+    source=(ROOT/'pfox/gui/ui_levels.py').read_text()+(ROOT/'pfox/gui/ui_structures.py').read_text()
     assert 'self.select_button' not in source
     assert 'self.erase_button' not in source
     assert 'screen_paint=should_paint_screen(self.tool,self._screen_control_held())' in source
@@ -54,7 +54,7 @@ def test_qt_handlers_are_wired_to_the_stated_contract():
 
 
 def test_level_painting_is_not_timer_delayed():
-    source=(ROOT/'ui_levels.py').read_text()
+    source=(ROOT/'pfox/gui/ui_levels.py').read_text()
     assert 'doubleClickInterval' not in source
     assert 'pending_screen' not in source
     assert "self.host.perform_edit('paint_screen',self.level" in source

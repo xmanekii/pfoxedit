@@ -1,7 +1,6 @@
-"""Qt-independent, aspect-preserving fit for the Structures parent preview.
+"""Aspect-preserving fit for the structure preview.
 
-Fit continuously when space is constrained instead of halving the zoom in
-large steps. Qt still renders with nearest-neighbour interpolation, including
+Use the available viewport space up to the requested zoom limit. Qt renders with nearest-neighbour interpolation, including
 at fractional magnifications. The user's preferred zoom remains the ceiling.
 """
 from __future__ import annotations

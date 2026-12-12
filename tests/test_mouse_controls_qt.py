@@ -1,4 +1,4 @@
-"""Offscreen regression: Ctrl+double-click never opens a screen definition."""
+"""Offscreen mouse navigation and painting gesture tests."""
 import os
 import sys
 from pathlib import Path
@@ -11,7 +11,7 @@ from PyQt6 import QtCore as C, QtGui as G, QtWidgets as W
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from ui_widgets import PixelView
+from pfox.gui.ui_widgets import PixelView
 
 
 def test_only_unmodified_double_click_navigates():

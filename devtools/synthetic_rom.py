@@ -3,8 +3,8 @@
 The resulting bytes are NOT a playable game; they exercise the editor's ROM
 parsing and rendering without distributing copyrighted cartridge data.
 """
-from structure import BANK_TABLES, LEVELS
-from editor_core import LIST_TABLES, TERMINATORS, checksum
+from pfox.rom.structure import BANK_TABLES, LEVELS
+from pfox.rom.editor_core import LIST_TABLES, TERMINATORS, checksum
 
 def synthetic_rom(sections=16):
     out=bytearray(0x40000)

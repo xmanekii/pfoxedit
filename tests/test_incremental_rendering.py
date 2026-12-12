@@ -1,4 +1,4 @@
-"""Cache, index and cartridge-equivalence regressions without Qt or game ROM."""
+"""Incremental reference-index and artwork-cache consistency tests."""
 import gc
 import sys
 import weakref
@@ -8,9 +8,9 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 
 from devtools.synthetic_rom import synthetic_rom
-from editor_core import EditorDocument, checksum
-from structure import PsychoFox
-from structure_library import LibraryIndex, LibraryRenderer, LAYERS
+from pfox.rom.editor_core import EditorDocument, checksum
+from pfox.rom.structure import PsychoFox
+from pfox.rom.structure_library import LibraryIndex, LibraryRenderer, LAYERS
 
 
 def compare_indexes(actual, expected):
@@ -161,7 +161,7 @@ def test_vdp_attribute_only_change_invalidates_image_cache():
     renderer=LibraryRenderer(None,idx,rom_bytes=source)
     previous=renderer.render(5,'Metatile',4,'1')
     # Attribute bit 15 changes display behavior, not the 9-bit tile index.
-    from structure import BANK_TABLES
+    from pfox.rom.structure import BANK_TABLES
     address=5*0x4000+BANK_TABLES[5][4]-0x8000+4*8+1
     changed=bytearray(source)
     changed[address]^=0x80

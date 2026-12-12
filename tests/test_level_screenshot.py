@@ -1,4 +1,4 @@
-"""Native-pixel screenshot checks; these do not need Qt or a ROM image."""
+"""Level screenshot composition and annotation tests."""
 from pathlib import Path
 from types import SimpleNamespace as S
 import sys
@@ -6,7 +6,7 @@ import sys
 from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from level_screenshot import (compose_level_screenshot, EGG_RED, VOID_PURPLE,
+from pfox.rom.level_screenshot import (compose_level_screenshot, EGG_RED, VOID_PURPLE,
                               ENEMY_PURPLE)
 
 

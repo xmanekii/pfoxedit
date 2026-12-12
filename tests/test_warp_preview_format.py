@@ -1,9 +1,9 @@
-"""Pure regression tests for the compact Warp Data destination preview."""
+"""Warp destination preview alignment tests."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from warp_logic import format_ranges_aligned
+from pfox.rom.warp_logic import format_ranges_aligned
 
 
 def test_destination_arrows_share_one_column():

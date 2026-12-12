@@ -6,7 +6,7 @@ cannot be reconstructed with the known source mapping.
 from __future__ import annotations
 
 from PIL import Image
-from rom_assets import rebuild
+from pfox.rom.rom_assets import rebuild
 
 TILE_LIMIT = 0x1C0  # $000-$1BF = 448 ROM-recovered tiles
 ENEMY_IDS = (0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x0C,0x11,0x16)

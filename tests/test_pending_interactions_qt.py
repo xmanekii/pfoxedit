@@ -1,4 +1,4 @@
-"""Offscreen UI regression for editor switching, gallery zoom and object dragging."""
+"""Offscreen editor switching, gallery zoom, and object-drag tests."""
 import os
 import sys
 from pathlib import Path
@@ -11,9 +11,9 @@ pytest.importorskip('PyQt6.QtWidgets')
 from PyQt6 import QtCore as C, QtGui as G, QtWidgets as W
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from qt_app import MainWindow
-from qt_theme import use_theme
-from editor_core import BOSS_IDS
+from pfox.gui.qt_app import MainWindow
+from pfox.gui.qt_theme import use_theme
+from pfox.rom.editor_core import BOSS_IDS
 from devtools.synthetic_rom import synthetic_rom
 
 
@@ -109,7 +109,7 @@ def test_drag_filters_no_egg_boss_screen_or_event_trigger_line(tmp_path):
 
 def test_pixel_view_drag_requires_threshold_and_is_opt_in():
     """A plain click remains selection; only a real mouse move starts a drag."""
-    from ui_widgets import PixelView
+    from pfox.gui.ui_widgets import PixelView
     app=W.QApplication.instance() or W.QApplication([])
     view=PixelView()
     view.resize(420,350)

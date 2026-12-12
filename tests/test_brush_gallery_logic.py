@@ -1,11 +1,11 @@
-"""Dense substructure brush gallery requirements (no Qt installation needed)."""
+"""Structure brush-gallery layout and filtering tests."""
 from pathlib import Path
 import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 
-from brush_gallery_logic import grid_columns, palette_ids
-from structure_library import LibraryIndex, LAYERS, BANK_WORLDS
+from pfox.support.brush_gallery_logic import grid_columns, palette_ids
+from pfox.rom.structure_library import LibraryIndex, LAYERS, BANK_WORLDS
 
 
 def test_grid_adapts_to_width_without_clipping():

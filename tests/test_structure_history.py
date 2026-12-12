@@ -1,10 +1,10 @@
-"""Browser navigation semantics, independent of PyQt and ROM availability."""
+"""Bounded structure-navigation history tests."""
 import sys
 from pathlib import Path
 import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from structure_history import StructureHistory
+from pfox.support.structure_history import StructureHistory
 
 
 def test_empty_history_is_safe():

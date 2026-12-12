@@ -1,6 +1,6 @@
 """Pure coordinate rules for dragging existing level enemy/event records."""
 from __future__ import annotations
-from gui_geometry import snap_for_tool
+from pfox.support.gui_geometry import snap_for_tool
 
 
 def movable_record(category: str, type_id: int, boss_ids=()) -> bool:

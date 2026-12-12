@@ -1,10 +1,10 @@
-"""Qt6-only drawing utilities for ROM-decoded artwork and object previews."""
+"""Qt pixel conversion and sprite-preview helpers."""
 from __future__ import annotations
 import json
 from pathlib import Path
 from PIL import Image
 from PyQt6 import QtGui
-from sprite_recipes import SpriteTiles, validate_recipe
+from pfox.rom.sprite_recipes import SpriteTiles, validate_recipe
 
 
 def pil_pixmap(image:Image.Image)->QtGui.QPixmap:
@@ -19,7 +19,7 @@ def pil_pixmap(image:Image.Image)->QtGui.QPixmap:
 
 
 class ObjectSprites:
-    """Read-only sprite recipe data supports bare enemy IDs and scoped keys.
+    """Sprite lookup using ID or object-type-qualified recipe keys.
 
     Examples: '01', 'enemy:01', 'egg:00', 'fox', 'event:01'.
     The editor never writes the recipe file.
