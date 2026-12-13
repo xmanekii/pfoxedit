@@ -1,35 +1,37 @@
-"""Decode read-only, ROM-backed sprite recipes for the object previews.
-
-Static tile IDs $000–$1BF are supported. Later dynamically uploaded tiles
-cannot be reconstructed with the known source mapping.
-"""
+"""Decode ROM-linked recipe tiles with configurable graphics sources and palettes."""
 from __future__ import annotations
 
 from PIL import Image
-from pfox.rom.rom_assets import rebuild
+from pfox.rom.rom_assets import GRAPHICS_SOURCE_NAMES, PALETTE_NAMES, rebuild
 
-TILE_LIMIT = 0x1C0  # $000-$1BF = 448 ROM-recovered tiles
-ENEMY_IDS = (0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x0C,0x11,0x16)
+TILE_LIMIT = 0x1C0  # The recovered pattern area is VRAM $0000-$37FF.
+ENEMY_IDS = tuple(range(0x08))
 WORLD_NAMES = {str(i):f'World {i}' for i in range(1,8)} | {'warp':'Warp'}
 
 
 def validate_recipe(recipe):
-    """Return a canonical, safely validated copy suitable for JSON or drawing."""
+    """Validate the version-3 recipe fields and return a canonical copy."""
     if not isinstance(recipe,dict):
         raise ValueError('A sprite recipe must be an object')
     tilesheet=recipe.get('tilesheet')
     if tilesheet not in WORLD_NAMES or type(tilesheet) is not str:
-        raise ValueError('Recipe must specify a valid tilesheet library')
+        raise ValueError('Recipe must specify a valid world tilesheet')
+    graphics_source=recipe.get('graphics_source','base')
+    if type(graphics_source) is not str or graphics_source not in GRAPHICS_SOURCE_NAMES:
+        raise ValueError('Invalid graphics source')
+    palette=recipe.get('palette','sprite')
+    if type(palette) is not str or palette not in PALETTE_NAMES:
+        raise ValueError('Invalid palette')
     cols,rows=recipe.get('cols'),recipe.get('rows')
-    if type(cols) is not int or type(rows) is not int or not (2<=cols<=12 and 2<=rows<=12):
-        raise ValueError('Sprite grid size must be 2..12 cells per axis')
+    if type(cols) is not int or type(rows) is not int or not (1<=cols<=12 and 1<=rows<=32):
+        raise ValueError('Sprite grid must have 1–12 columns and 1–32 rows')
     ax,ay=recipe.get('anchor_x'),recipe.get('anchor_y')
     if type(ax) is not int or type(ay) is not int or not (-128<=ax<=cols*8+128) or not (-128<=ay<=rows*8+128):
         raise ValueError('Invalid sprite anchor')
     pieces=recipe.get('pieces')
     if not isinstance(pieces,list):
         raise ValueError('Pieces must be a list')
-    result=[]; coords=set()
+    result=[];coords=set()
     for piece in pieces:
         if not isinstance(piece,dict):
             raise ValueError('Invalid piece')
@@ -41,13 +43,18 @@ def validate_recipe(recipe):
         if (col,row) in coords:
             raise ValueError('Multiple tiles occupy the same cell')
         coords.add((col,row))
-        flip_x=piece.get('flip_x',False); flip_y=piece.get('flip_y',False)
+        flip_x=piece.get('flip_x',False);flip_y=piece.get('flip_y',False)
         if not isinstance(flip_x,bool) or not isinstance(flip_y,bool):
             raise ValueError('Flip flags must be booleans')
         result.append({'col':col,'row':row,'tile':tile,
                        'flip_x':flip_x,'flip_y':flip_y})
     result.sort(key=lambda p:(p['row'],p['col']))
-    return {'tilesheet':tilesheet,'cols':cols,'rows':rows,'anchor_x':ax,'anchor_y':ay,'pieces':result}
+    return {
+        'tilesheet':tilesheet,
+        'graphics_source':graphics_source,
+        'palette':palette,
+        'cols':cols,'rows':rows,'anchor_x':ax,'anchor_y':ay,'pieces':result,
+    }
 
 
 def _rgb(colour):
@@ -55,19 +62,26 @@ def _rgb(colour):
 
 
 class SpriteTiles:
-    """Decode palette-1 8x8 sprite patterns from a ROM for one world."""
-    def __init__(self,rom:bytes,world):
+    """An 8×8 tile atlas for one world, graphics source and palette."""
+    def __init__(self,rom:bytes,world,graphics_source='base',palette='sprite'):
         self.world=str(world)
         world_arg='warp' if self.world=='warp' else int(self.world)
-        self.vram,self.cram=rebuild(rom,world_arg)
+        if graphics_source not in GRAPHICS_SOURCE_NAMES:
+            raise ValueError(f'Invalid graphics source: {graphics_source}')
+        if palette not in PALETTE_NAMES:
+            raise ValueError(f'Invalid palette: {palette}')
+        self.graphics_source=graphics_source
+        self.palette=palette
+        self.vram,self.cram=rebuild(rom,world_arg,graphics_source)
         self._cache={}
 
     def tile(self,index:int)->Image.Image:
         if not 0<=index<TILE_LIMIT:
-            raise ValueError(f'Tile ${index:03X} cannot yet be sourced from ROM')
+            raise ValueError(f'Tile ${index:03X} outside recovered pattern area')
         if index not in self._cache:
             off=index*32
             pixels=[]
+            palette_offset=16 if self.palette=='sprite' else 0
             for row in range(8):
                 planes=self.vram[off+4*row:off+4*row+4]
                 for col in range(8):
@@ -76,7 +90,7 @@ class SpriteTiles:
                     if colour==0:
                         pixels.append((0,0,0,0))
                     else:
-                        pixels.append(_rgb(self.cram[16+colour])+(255,))
+                        pixels.append(_rgb(self.cram[palette_offset+colour])+(255,))
             image=Image.new('RGBA',(8,8))
             image.putdata(pixels)
             self._cache[index]=image
@@ -84,6 +98,10 @@ class SpriteTiles:
 
     def compose(self,recipe)->Image.Image:
         recipe=validate_recipe(recipe)
+        if (recipe['tilesheet']!=self.world or
+            recipe['graphics_source']!=self.graphics_source or
+            recipe['palette']!=self.palette):
+            raise ValueError('SpriteTiles state does not match the recipe graphics state')
         image=Image.new('RGBA',(recipe['cols']*8,recipe['rows']*8))
         for p in recipe['pieces']:
             tile=self.tile(p['tile'])
@@ -93,5 +111,3 @@ class SpriteTiles:
                 tile=tile.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
             image.alpha_composite(tile,(p['col']*8,p['row']*8))
         return image
-
-

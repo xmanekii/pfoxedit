@@ -39,6 +39,7 @@ def test_seven_thresholds_are_ordered_and_in_byte_range():
     # Index $1D and above have no original level descriptor.
     with pytest.raises(WarpLogicError,match='undefined level'):
         validate_settings((1,2,4,5,8,11,16),0x16)
+    assert validate_settings((1,2,4,5,8,11,16),0x16,allow_undefined=True)
     # Strict mode accepts warp layouts only.
     with pytest.raises(WarpLogicError,match='outside warp layouts'):
         validate_settings((1,2,4,5,8,11,16),0x11,strict_targets=True)
@@ -84,11 +85,23 @@ def test_warp_setting_edit_undo_export_reopen(tmp_path):
     assert reread.build_rom()[BASE_IMMEDIATE_OFFSET]==0x16
 
 
-def test_invalid_warp_edit_leaves_undo_stack_and_rom_intact():
+def test_undefined_void_destinations_are_exported_and_undoable():
+    from pfox.rom.warp_logic import undefined_destinations
     doc=EditorDocument(ROM_BYTES)
     before=doc.build_rom()
-    with pytest.raises(EditError):
-        doc.update_warp_logic((1,2,4,5,8,11,16),0x16)
+    thresholds=(1,2,4,5,8,11,16)
+    assert undefined_destinations(thresholds,0x16)==tuple((i,0x1D) for i in range(16,21))
+    doc.update_warp_logic(thresholds,0x16)
+    assert doc.warp_settings()==(thresholds,0x16)
+    assert doc.undo() and doc.build_rom()==before
+    assert doc.redo() and doc.warp_settings()==(thresholds,0x16)
+
+
+def test_invalid_threshold_order_still_rejected_without_mutation():
+    doc=EditorDocument(ROM_BYTES)
+    before=doc.build_rom()
+    with pytest.raises(EditError,match='ascending'):
+        doc.update_warp_logic((1,3,2,4,5,8,11),0x16)
     assert not doc.undo_stack and doc.build_rom()==before
 
 
@@ -100,7 +113,7 @@ def test_void_inspector_uses_new_base_offset_not_original_constant():
     assert warp_layout_for_stage(patch,0)==0x16
     assert warp_layout_for_stage(patch,20)==0x1C
     model=doc.view(0)
-    entrances=[r for r in parse_level(patch,0,model) if r.category=='Warp entrance']
+    entrances=[r for r in parse_level(patch,0,model) if r.category=='Void entrance']
     assert len(entrances)==1
     assert 'Warp 2' in entrances[0].details
     assert 'ROM $2CA6C' in entrances[0].details
@@ -139,10 +152,10 @@ def test_normal_only_mapping_export_reopen_and_undo(tmp_path):
         assert 0<=expected<=7
         model=doc.view(source)
         for r in parse_level(patched,source,model):
-            if r.category=='Warp entrance':
+            if r.category=='Void entrance':
                 assert f'Level {expected//3+1}-{expected%3+1}' in r.name
                 assert 'ENTERS NORMAL LEVEL' in r.details
-                assert 'no warp-layout exit table applies' in r.details
+                assert 'Destination level index:' in r.details
                 assert 'Warp -' not in r.name
     assert doc.undo() and doc.build_rom()==original
     assert doc.redo() and doc.build_rom()==patched
@@ -164,7 +177,7 @@ def test_void_inspector_direct_to_stage_6_3_does_not_read_warp_exits(monkeypatch
         raise AssertionError('Must not read warp-exit table for a normal destination')
     monkeypatch.setattr(overlays,'warp_exit_targets',forbidden)
     entrance=[r for r in overlays.parse_level(patched,0,doc.view(0))
-              if r.category=='Warp entrance']
+              if r.category=='Void entrance']
     assert len(entrance)==1
     assert entrance[0].name=='Void entrance → Level 6-3 [$11]'
     assert 'ENTERS NORMAL LEVEL: 6-3 [$11]' in entrance[0].details

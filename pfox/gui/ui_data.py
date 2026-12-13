@@ -1,18 +1,19 @@
-"""Warp rules and ROM-space inspection panels."""
+"""Void destination rules and ROM-space inspection panels."""
 from __future__ import annotations
 
 from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 
 from pfox.rom.editor_core import EditError, REPACK_REGIONS
 from pfox.rom.structure import LEVELS
-from pfox.rom.warp_logic import validate_settings, format_ranges, format_ranges_aligned, WarpLogicError
+from pfox.rom.warp_logic import (validate_settings, format_ranges, format_ranges_aligned,
+                                undefined_destinations, WarpLogicError)
 
 
 
 from pfox.gui.ui_widgets import hex_spin, qlabel, section_label
 
 class GameDataPanel(W.QWidget):
-    """ROM-backed global rules, currently the void/warp stage-selection code."""
+    """ROM-backed rules for selecting each level's void destination."""
     def __init__(self,host):
         super().__init__()
         self.host=host
@@ -21,13 +22,7 @@ class GameDataPanel(W.QWidget):
         layout.setContentsMargins(18,16,18,16)
         layout.setSpacing(12)
 
-        title=section_label('Warp destination rules')
-        font=title.font()
-        font.setPointSize(13)
-        title.setFont(font)
-        layout.addWidget(title)
-
-        entrance=qlabel('The warp void entrance consists of two horizontally adjacent '
+        entrance=qlabel('The void entrance consists of two horizontally adjacent '
                         'void tiles (metatile $19).')
         entrance.setWordWrap(True)
         layout.addWidget(entrance)
@@ -38,7 +33,7 @@ class GameDataPanel(W.QWidget):
         layout.addWidget(explanation)
 
         # The destination offset is a separate parameter, not a threshold.
-        group=W.QGroupBox('Warp thresholds')
+        group=W.QGroupBox('Void thresholds')
         group_layout=W.QVBoxLayout(group)
         group_layout.setSpacing(12)
         grid=W.QGridLayout()
@@ -47,7 +42,7 @@ class GameDataPanel(W.QWidget):
         self.threshold_boxes=[]
         for i in range(7):
             box=hex_spin(0,0xFF)
-            box.setToolTip('First level index entering the next warp group. '
+            box.setToolTip('First level index entering the next void destination group. '
                            'Thresholds must be sorted; repeated values are allowed.')
             col=i if i<4 else i-4
             row=0 if i<4 else 2
@@ -68,7 +63,7 @@ class GameDataPanel(W.QWidget):
         actions=W.QHBoxLayout()
         self.reset_button=W.QPushButton('Reload current values')
         self.reset_button.clicked.connect(self.reload)
-        self.write_button=W.QPushButton('Write warp rules to ROM edit')
+        self.write_button=W.QPushButton('Apply void rules')
         self.write_button.clicked.connect(self.write)
         for button in (self.reset_button,self.write_button):
             button.setFixedHeight(34)
@@ -77,7 +72,6 @@ class GameDataPanel(W.QWidget):
         actions.addStretch(1)
         layout.addLayout(actions)
 
-        layout.addWidget(section_label('Resulting void destinations'))
         self.preview=W.QLabel()
         self.preview.setObjectName('warp_destinations_preview')
         self.preview.setTextInteractionFlags(C.Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -124,7 +118,7 @@ class GameDataPanel(W.QWidget):
         self.preview.setText('\n'.join(lines))
         self.message.setVisible(False)
         try:
-            validate_settings(thresholds,base)
+            validate_settings(thresholds,base,allow_undefined=True)
         except WarpLogicError:
             self.write_button.setEnabled(False)
             return
@@ -132,7 +126,7 @@ class GameDataPanel(W.QWidget):
             if self.host.document is not None:
                 self.host.document.warp_settings()  # Validate the target ROM instructions.
         except EditError as exc:
-            self.message.setText('Warp editing unavailable: '+str(exc))
+            self.message.setText('Void-rule editing unavailable: '+str(exc))
             self.message.setVisible(True)
             self.write_button.setEnabled(False)
             return
@@ -143,22 +137,30 @@ class GameDataPanel(W.QWidget):
         thresholds=tuple(box.value() for box in self.threshold_boxes)
         base=self.offset.value()
         try:
-            validate_settings(thresholds,base)
+            validate_settings(thresholds,base,allow_undefined=True)
             current=self.host.document.warp_settings()
             if current==(thresholds,base):
                 W.QMessageBox.information(self,'No changes','These rules already match the current ROM edit.')
                 return
-            description='\n'.join(format_ranges(thresholds,base,[name for name,_ in LEVELS[:21]]))
-            reply=W.QMessageBox.question(self,'Confirm warp rules edit',
-                'This will update the seven warp thresholds and destination offset.\n\n'
-                +description+'\n\nContinue? (Undo is available.)',
+            undefined=undefined_destinations(thresholds,base)
+            if undefined:
+                title='Confirm undefined void destinations'
+                message=('These void rules will cause some voids to point to undefined '
+                         'level data, resulting in unpredictable and glitchy behaviour. '
+                         'Continue anyway?')
+            else:
+                title='Confirm void rules edit'
+                description='\n'.join(format_ranges(thresholds,base,[name for name,_ in LEVELS[:21]]))
+                message=('This will update the seven void thresholds and destination offset.\n\n'
+                         +description+'\n\nContinue? (Undo is available.)')
+            reply=W.QMessageBox.question(self,title,message,
                 W.QMessageBox.StandardButton.Yes|W.QMessageBox.StandardButton.No,
                 W.QMessageBox.StandardButton.No)
             if reply!=W.QMessageBox.StandardButton.Yes:return
             if self.host.perform_edit('update_warp_logic',thresholds,base):
                 self.reload()
         except (WarpLogicError,EditError) as exc:
-            W.QMessageBox.warning(self,'Cannot change warp rules',str(exc))
+            W.QMessageBox.warning(self,'Cannot change void rules',str(exc))
 
 
 class AllocationPanel(W.QWidget):

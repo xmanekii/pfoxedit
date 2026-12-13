@@ -21,7 +21,7 @@ def test_editor_window_and_structure_navigation():
     assert w.tabs.count()==4
     assert w.tabs.tabText(0)=='Levels'
     assert w.tabs.tabText(1)=='Structures'
-    assert w.tabs.tabText(2)=='Warp Data'
+    assert w.tabs.tabText(2)=='Void rules'
     assert w.tabs.tabText(3)=='Data allocation'
     w.tabs.setCurrentIndex(1)
     bank=w.structures_panel.bank_panels[0]
@@ -77,12 +77,12 @@ def test_new_palette_cursor_and_navigation_when_qt_is_installed():
     pane.only_here.setChecked(True)
     assert pane.brush_gallery.count()==len(set(idx.children(pane.bank,'Screen',pane.id)))
     pane.only_here.setChecked(False)
-    # Reflow of the visible icon grid follows viewport width.
-    from pfox.support.brush_gallery_logic import grid_columns
+    # A wider viewport adds columns, not padding between icons.
+    from pfox.support.gallery_zoom import thumbnail_cell_size
     pane.brush_gallery.resize(410,300)
     app.processEvents()
-    _cols,cell=grid_columns(max(1,pane.brush_gallery.viewport().width()-9))
-    assert pane.brush_gallery.gridSize().width()==max(1,cell-2)
+    assert pane.brush_gallery.gridSize().width() == thumbnail_cell_size(
+        pane.brush_gallery.iconSize().width(),pane.brush_gallery.iconSize().height())[0]
     w.close()
 
 
@@ -107,13 +107,13 @@ def test_game_data_and_screen_gallery_smoke():
     pane.preview.resize(400,220)
     app.processEvents()
     pane._fit_structure_preview()
-    assert pane.preview.scale_factor in (1,.5,.25)
+    assert 0<pane.preview.scale_factor<=2
     w.tabs.setCurrentIndex(2)
     assert w.game_data_panel.offset.value()==0x15
     assert tuple(b.value() for b in w.game_data_panel.threshold_boxes)==(1,2,4,5,8,11,16)
-    assert 'Warp 1 ($15)' in w.game_data_panel.preview.toPlainText()
+    assert 'Warp 1 ($15)' in w.game_data_panel.preview.text()
     w.game_data_panel.offset.setValue(0x16)
-    assert not w.game_data_panel.write_button.isEnabled()
+    assert w.game_data_panel.write_button.isEnabled()
     w.close()
 
 
@@ -132,9 +132,10 @@ def test_allocations_and_void_palette_smoke():
     assert not w.allocation_panel.repack_button.isEnabled()  # pristine original needs no repack
     pane=w.structures_panel.bank_panels[0].panes[4]
     pane.id_spin.setValue(0x19)
-    has_purple_outline=any(
-        isinstance(item,QtWidgets.QGraphicsRectItem) and
-        item.pen().color().name().lower()=='#b76bfa'
-        for item in pane.preview.scene().items())
-    assert has_purple_outline
+    # Void outlines are drawn into the terrain pixmap, not as scene rectangles.
+    pixmap_items=[item for item in pane.preview.scene().items()
+                  if isinstance(item,QtWidgets.QGraphicsPixmapItem)]
+    assert pixmap_items
+    assert any(item.pixmap().toImage().pixelColor(0,0).name().lower()=='#b76bfa'
+               for item in pixmap_items)
     w.close()

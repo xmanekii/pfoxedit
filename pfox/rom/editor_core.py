@@ -13,6 +13,7 @@ import hashlib
 from pfox.rom.structure import BANK_TABLES, LEVELS, PsychoFox
 from pfox.rom.structure_library import LibraryIndex, LAYERS, BYTES_PER_RECORD, bank_for_level
 from pfox.rom.overlays import EVENT_TYPES, EGG_TYPES
+from pfox.support.fox_spawn import SPAWN_BAND_TABLE, SPAWN_BANDS
 from pfox.rom.warp_logic import (read_warp_settings, validate_settings, WarpLogicError,
                         THRESHOLD_OFFSET, BASE_IMMEDIATE_OFFSET)
 
@@ -136,12 +137,17 @@ class EditorDocument:
         if method_name not in ('place_enemy','place_event','place_egg_spawn',
                                'paint_void','paint_screen','paint_structure',
                                'move_object','remove_object','edit_warp_exit','update_warp_logic',
+                               'set_fox_spawn_band',
                                'repack_lists'):
             raise EditError('Unsupported planned edit')
         # Fixed-size reference writes need validation, not speculative reassembly.
-        if method_name in ('paint_screen','paint_structure'):
-            offset,replacement=(self._screen_write(*args,**kwargs)
-                if method_name=='paint_screen' else self._structure_write(*args,**kwargs))
+        if method_name in ('paint_screen','paint_structure','set_fox_spawn_band'):
+            if method_name=='paint_screen':
+                offset,replacement=self._screen_write(*args,**kwargs)
+            elif method_name=='paint_structure':
+                offset,replacement=self._structure_write(*args,**kwargs)
+            else:
+                offset,replacement=self._fox_spawn_write(*args,**kwargs)
             before=self.build_rom()[offset:offset+len(replacement)]
             return {'warnings':[], 'relocations':[], 'new_definitions':[],
                     'bytes_changed':sum(a!=b for a,b in zip(before,replacement))}
@@ -497,6 +503,20 @@ class EditorDocument:
         else:
             self.list_edits[kind,level]=items
 
+    @staticmethod
+    def _fox_spawn_write(level: int, band: int) -> tuple[int, bytes]:
+        """Validate one existing stage-loader table byte (no new ROM code)."""
+        if not 0 <= level < len(LEVELS):
+            raise EditError('Invalid level for Fox starting band')
+        if type(band) is not int or band not in SPAWN_BANDS:
+            raise EditError('Fox starting Y band must be $01, $02 or $03')
+        return SPAWN_BAND_TABLE + level, bytes((band,))
+
+    def set_fox_spawn_band(self, level: int, band: int):
+        """Edit only the existing per-level initial Y-band selector."""
+        offset, value = self._fox_spawn_write(level, band)
+        self._transaction(lambda: self._write(offset, value), validate_rom=False)
+
     def place_enemy(self,level:int,x:int,atlas_y:int,type_id:int,*,boss=False):
         if type_id not in ENEMY_TYPES:
             raise EditError(f'Unknown enemy type ${type_id:02X}')
@@ -630,13 +650,13 @@ class EditorDocument:
         """Change seven ROM threshold bytes and the immediate ADD base.
 
         The ROM's fixed code loops in increasing threshold order. It may
-        select either an ordinary stage ($00-$14) or a dedicated warp layout
-        ($15-$1C); only indices beyond $1C are rejected. Editing uses the
+        select an ordinary stage ($00-$14), a warp layout ($15-$1C), or
+        an undefined index after explicit confirmation in the GUI. Editing uses the
         standard undo/redo transaction and ROM checksum path.
         """
         try:
             read_warp_settings(self.build_rom())  # verifies instructions
-            thresholds,base=validate_settings(thresholds,base)
+            thresholds,base=validate_settings(thresholds,base,allow_undefined=True)
         except WarpLogicError as exc:
             raise EditError(str(exc)) from exc
         def apply():

@@ -6,8 +6,9 @@ import sys
 from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from pfox.rom.level_screenshot import (compose_level_screenshot, EGG_RED, VOID_PURPLE,
+from pfox.rom.level_screenshot import (compose_level_screenshot, EGG_RED,
                               ENEMY_PURPLE)
+from pfox.support.void_geometry import VOID_PURPLE
 
 
 def record(category,x,y=None,type_id=0):
@@ -35,13 +36,13 @@ def lookup(kind,identifier):
     if kind=='fox':
         return Image.new('RGBA',(16,16),(235,200,75,255)),{'anchor_x':8,'anchor_y':8}
     if kind=='event' and identifier==1:
-        return Image.new('RGBA',(8,8),(255,100,100,255)),{'anchor_x':0,'anchor_y':0}
+        return Image.new('RGBA',(8,120),(255,100,100,255)),{'anchor_x':0,'anchor_y':0,'cols':1,'rows':15}
     return None
 
 
 def test_native_dimensions_cropped_at_guard_and_editor_guides_omitted():
     records=[record('Enemy',80,50,0),record('Fox spawn',120,50),
-             record('Egg',32,None,2),record('Warp entrance',160,80,0x19),
+             record('Egg',32,None,2),record('Void entrance',160,80,0x19),
              record('Warp exit',240,100),record('Event',200,150,1)]
     pic=compose_level_screenshot(DummyLevel(),0,b'',lookup,records=records,
                                  terrain_eggs={32:[(32,100)]})
@@ -51,13 +52,17 @@ def test_native_dimensions_cropped_at_guard_and_editor_guides_omitted():
     assert pic.getpixel((0,300))==(9,21,33)
     assert pic.getpixel((72,42))==(20,220,30)  # Enemy, native 16 pixels.
     assert pic.getpixel((112,42))==(235,200,75)  # Fox; no triangle or F.
-    assert pic.getpixel((200,150))==(255,100,100)  # Real event sprite, if available.
+    assert pic.getpixel((204,30))==(255,100,100)  # Shifted-down pole top.
+    assert pic.getpixel((204,142))==(255,100,100)  # Lower tile lies just above record.
+    assert pic.getpixel((200,142))==(9,21,33)  # Pole occupies only 8 pixels across.
+    assert pic.getpixel((200,150))==(9,21,33)  # No placement marker in PNG.
     # No screen-grid, END line, guard line, exit line, or vertical egg line.
     for xy in ((256,200),(255,200),(240,300),(32,300),(160,0),(0,224)):
         assert pic.getpixel(xy) in ((9,21,33),(90,70,50))
-    assert pic.getpixel((160,80))==VOID_PURPLE
-    assert pic.getpixel((161,81))==VOID_PURPLE
-    assert pic.getpixel((175,88))==(9,21,33)  # Untinted inside entrance.
+    # Without a filled open-void recipe, export has neither V nor outline.
+    assert pic.getpixel((160,80))==(9,21,33)
+    assert pic.getpixel((161,81))==(9,21,33)
+    assert pic.getpixel((175,88))==(9,21,33)
     assert pic.getpixel((32,84))==EGG_RED  # Egg contents bounding box.
     assert pic.getpixel((33,85))==(30,100,220)
     assert pic.getpixel((32,150))==(9,21,33)  # No egg guide at other Y.
@@ -73,9 +78,9 @@ def test_egg_contents_repeated_for_every_matching_terrain_egg():
     assert pic.getpixel((32,200))==(9,21,33)
 
 
-def test_unknown_enemy_has_marker_not_missing_placement():
+def test_unknown_ordinary_enemy_has_marker_not_missing_placement():
     pic=compose_level_screenshot(DummyLevel(),0,b'',lookup,
-        records=[record('Enemy',32,32,0x11)],terrain_eggs={})
+        records=[record('Enemy',32,32,0x07)],terrain_eggs={})
     assert pic.getpixel((32,32))==ENEMY_PURPLE
     assert pic.getpixel((48,40))==(9,21,33)
 
@@ -100,3 +105,82 @@ def test_no_editor_annotations_when_no_object_records():
     pic=compose_level_screenshot(DummyLevel(),0,b'',lookup,records=[],terrain_eggs={})
     assert pic.getpixel((256,0))==(90,70,50)
     assert pic.getpixel((255,224))==(9,21,33)
+
+
+def test_open_void_recipe_only_replaces_exact_horizontal_pairs():
+    calls=[]
+    def lookup_void(kind,identifier):
+        calls.append((kind,identifier))
+        if kind=='void':
+            return (Image.new('RGBA',(32,16),(165,30,225,255)),
+                    {'anchor_x':0,'anchor_y':0})
+        return None
+    terrain_voids=((16,32),(32,32),      # exact pair, draw
+                   (64,32),(80,32),(96,32), # run of three, do not draw
+                   (128,48),            # orphan, do not draw
+                   (240,64),(256,64))   # a pair across 256px screen boundary
+    pic=compose_level_screenshot(DummyLevel(),0,b'',lookup_void,
+          records=[],terrain_eggs={},terrain_voids=terrain_voids)
+    assert ('void',None) in calls
+    assert pic.getpixel((64,32))==(9,21,33)
+    assert pic.getpixel((80,32))==(9,21,33)
+    assert pic.getpixel((128,48))==(9,21,33)
+    assert pic.getpixel((240,64))==VOID_PURPLE
+    assert pic.getpixel((271,79))==VOID_PURPLE
+    # The two metatiles share one outline; no middle seam or V is added.
+    assert pic.getpixel((16,32))==VOID_PURPLE
+    assert pic.getpixel((17,33))==VOID_PURPLE
+    assert pic.getpixel((47,47))==VOID_PURPLE
+    assert pic.getpixel((31,34))==(165,30,225)
+    assert pic.getpixel((32,34))==(165,30,225)
+    assert pic.getpixel((18,34))==(165,30,225)
+    # Invalid runs and orphan cells have neither asset nor outlines.
+    assert pic.getpixel((64,32))==(9,21,33)
+    assert pic.getpixel((128,48))==(9,21,33)
+
+
+def test_unfilled_void_slot_produces_no_screenshot_overlay():
+    pic=compose_level_screenshot(DummyLevel(),0,b'',lambda kind,identifier:None,
+           records=[record('Void entrance',16,32,0x19)],terrain_eggs={},
+           terrain_voids=((16,32),(32,32)))
+    assert pic.getpixel((16,32))==(9,21,33)
+    assert pic.getpixel((24,40))==(9,21,33)
+
+
+def test_void_outline_is_visible_over_black_artwork_and_kept_inside_pair():
+    def black_void(kind,identifier):
+        if kind=='void':
+            return (Image.new('RGBA',(32,16),(0,0,0,255)),
+                    {'anchor_x':0,'anchor_y':0})
+        return None
+    pic=compose_level_screenshot(DummyLevel(),0,b'',black_void,
+        records=[],terrain_eggs={},terrain_voids=((16,32),(32,32)))
+    assert pic.getpixel((16,32))==VOID_PURPLE
+    assert pic.getpixel((17,33))==VOID_PURPLE
+    assert pic.getpixel((47,47))==VOID_PURPLE
+    assert pic.getpixel((18,34))==(0,0,0)
+    # The outline is drawn inward, not onto adjacent terrain.
+    assert pic.getpixel((15,32))==(9,21,33)
+    assert pic.getpixel((48,32))==(9,21,33)
+    # The 32×16 rectangle has no interior division between metatiles.
+    assert pic.getpixel((31,34))==(0,0,0)
+    assert pic.getpixel((32,34))==(0,0,0)
+
+
+def test_piston_pairs_are_drawn_at_both_level_editor_positions_in_png():
+    from pfox.support.event_artwork import event_art_positions
+    offsets={0x40:-64, 0x42:-32, 0x46:48}
+    for ident,dx in offsets.items():
+        def piston(kind,identifier):
+            if kind=='event' and identifier==ident:
+                return (Image.new('RGBA',(16,16),(180,70,210,255)),
+                        {'anchor_x':0,'anchor_y':0,'cols':2,'rows':2})
+            return None
+        rec=record('Event',128,144,ident)
+        pic=compose_level_screenshot(DummyLevel(),0,b'',piston,
+                    records=[rec],terrain_eggs={},terrain_voids=())
+        expected=event_art_positions(128,144,ident,{'anchor_x':0,'anchor_y':0,'cols':2,'rows':2})
+        assert expected==((128,144),(128+dx,144))
+        for x,y in expected:
+            assert pic.getpixel((x+4,y+4))==(180,70,210)
+        assert pic.getpixel((128+dx//2,130))==(9,21,33)

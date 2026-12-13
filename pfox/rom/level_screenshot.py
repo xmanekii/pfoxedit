@@ -10,10 +10,12 @@ from __future__ import annotations
 from PIL import ImageDraw, ImageFont
 
 from pfox.support.egg_render_geometry import egg_sprite_top_left
+from pfox.support.void_geometry import level_void_cells, valid_void_pairs, VOID_PURPLE
 from pfox.rom.overlays import egg_tiles_for_level, parse_level
+from pfox.rom.editor_core import BOSS_IDS
+from pfox.support.event_artwork import SCREENSHOT_ART_EVENTS, event_art_positions
 
 EGG_RED=(239,109,112)     # Matches editor egg-content outline #EF6D70.
-VOID_PURPLE=(237,136,226) # Matches editor void entrance #ED88E2.
 ENEMY_PURPLE=(167,118,221)
 
 
@@ -33,11 +35,12 @@ def _draw_unresolved_enemy(draw, record):
 
 
 def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
-                             terrain_eggs=None):
+                             terrain_eggs=None, terrain_voids=None):
     """Return an unscaled RGB PIL image of a level, excluding the guard section.
 
     `sprite_lookup(kind, ident)` returns (transparent PIL image, anchor recipe)
-    or None.  Optional records/terrain_eggs facilitate tests without a ROM.
+    or None. Optional records/terrain_eggs/terrain_voids facilitate tests
+    without a ROM.
     Screenshots deliberately ignore display-grid, selected-record, start/end,
     exit, trigger, drag/hover and egg vertical-guide graphics.
     """
@@ -48,10 +51,15 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
         records=parse_level(rom,level,model)
     if terrain_eggs is None:
         terrain_eggs=egg_tiles_for_level(model) if level<0x15 else {}
+    if terrain_voids is None:
+        terrain_voids=level_void_cells(model,level) if hasattr(model,'get_screen') else ()
 
     # Draw sprites and markers in the same stacking order as the editor.
     for rec in records:
-        if rec.category!='Enemy' or rec.y is None or rec.x>=width:
+        if (rec.category!='Enemy' or rec.y is None or rec.x>=width
+                or rec.type_id in BOSS_IDS):
+            # Boss artwork is displaced from the stored record in both axes;
+            # do not render it or its fallback marker without that geometry.
             continue
         sprite=sprite_lookup('enemy',rec.type_id)
         if sprite is None:
@@ -63,13 +71,21 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
     for rec in records:
         if rec.category not in ('Fox spawn','Event') or rec.y is None or rec.x>=width:
             continue
+        if rec.category=='Event' and rec.type_id not in SCREENSHOT_ART_EVENTS:
+            # Ball launchers already have terrain graphics. Retracting
+            # staircases still need runtime-geometry reconstruction.
+            continue
         kind='fox' if rec.category=='Fox spawn' else 'event'
         sprite=sprite_lookup(kind,None if kind=='fox' else rec.type_id)
         if sprite is None:
-            # Export event sprite art, not editor-only placement markers.
             continue
         pic,recipe=sprite
-        _paste_sprite(base,pic,rec.x-recipe['anchor_x'],rec.y-recipe['anchor_y'])
+        if kind=='event':
+            # Pistons use the same two artwork positions as the Levels editor.
+            for px,py in event_art_positions(rec.x,rec.y,rec.type_id,recipe):
+                _paste_sprite(base,pic,px,py)
+        else:
+            _paste_sprite(base,pic,rec.x-recipe['anchor_x'],rec.y-recipe['anchor_y'])
 
     for rec in records:
         if rec.category!='Egg' or rec.x>=width:
@@ -90,11 +106,18 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
             ImageDraw.Draw(base).rectangle((px,py,px+pic.width-1,py+pic.height-1),
                                            outline=EGG_RED,width=1)
 
-    draw=ImageDraw.Draw(base)
-    for rec in records:
-        if rec.category=='Warp entrance' and rec.y is not None and rec.x<width:
-            # Distinguish void cells with a solid, unfilled outline.
-            draw.rectangle((rec.x,rec.y,rec.x+31,rec.y+15),
-                           outline=VOID_PURPLE,width=2)
+    # Valid entrances are isolated adjacent pairs. Export the actual open-void
+    # artwork with a shared, inward purple border around its 32×16 footprint.
+    # Unlike the editor, export neither individual V letters nor a centre seam.
+    # Without a filled recipe, retain the original terrain unchanged.
+    pairs=valid_void_pairs(terrain_voids)
+    void_sprite=sprite_lookup('void',None) if pairs else None
+    if void_sprite is not None:
+        pic,recipe=void_sprite
+        draw=ImageDraw.Draw(base)
+        for x,y in pairs:
+            if 0<=x and x+31<width:
+                _paste_sprite(base,pic,x-recipe['anchor_x'],y-recipe['anchor_y'])
+                draw.rectangle((x,y,x+31,y+15),outline=VOID_PURPLE,width=2)
 
     return base.convert('RGB')

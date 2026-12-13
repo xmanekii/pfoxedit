@@ -118,14 +118,14 @@ def test_inline_bank_selector_and_history_button_alignment_without_rom():
 ROM=Path(os.environ.get('PSYCHO_FOX_ROM','/mnt/data/Psycho Fox.sms'))
 
 @pytest.mark.skipif(not ROM.exists(),reason='Requires a user-supplied Psycho Fox ROM')
-def test_ui_history_previews_bank_navigation_and_no_appearance_menu():
+def test_ui_history_previews_bank_navigation_and_preferences_menu():
     app=W.QApplication.instance() or W.QApplication([])
     use_theme(app)
     w=MainWindow(ROM)
     w.show()
     app.processEvents()
     try:
-        assert not any(a.text().replace('&','')=='Appearance' for a in w.menuBar().actions())
+        assert any(a.text().replace('&','')=='Preferences' for a in w.menuBar().actions())
         assert w.level_panel.zoom_box.currentText()=='100%'
         panel=w.structures_panel
         assert panel.history.length==1

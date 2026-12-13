@@ -8,6 +8,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+# Defaults describe the artwork being displayed, not just its parent editor.
+# Strip editors display Metatiles in the bottom gallery, for example.
+DEFAULT_VERTICAL_SPLIT_SIZES = (340, 420)
+
+DEFAULT_GALLERY_ZOOMS = {
+    'Screen': (140, 140),
+    'Halfscreen': (140, 140),
+    'Quarterscreen': (140, 140),
+    'Strip': (140, 100),
+    'Metatile': (100, 100),
+    'VDP tile': (100, 100),
+}
+
+
 @dataclass
 class StructureViewPreferences:
     definition_zoom: int = 100
@@ -15,6 +29,12 @@ class StructureViewPreferences:
     preview_zoom: float | None = None
     horizontal: tuple[float, float, float] | None = None
     vertical: tuple[float, float] | None = None
+
+    @classmethod
+    def for_kind(cls, kind: str) -> 'StructureViewPreferences':
+        """Use 140% for large structures, 100% for metatiles and VDP tiles."""
+        definition, child = DEFAULT_GALLERY_ZOOMS[kind]
+        return cls(definition_zoom=definition, child_zoom=child)
 
     def remember_split(self, which: str, sizes) -> None:
         expected = 3 if which == 'horizontal' else 2 if which == 'vertical' else 0

@@ -7,6 +7,8 @@ Records retain their raw bytes and offsets for inspection.
 """
 from dataclasses import dataclass, replace
 
+from pfox.support.fox_spawn import SPAWN_BAND_TABLE, atlas_spawn_y, SPAWN_BANDS
+
 EVENT_TYPES = {
     0x01: 'Whiplash Pole',
     0x20: 'Rising-right retracting staircase',
@@ -42,7 +44,7 @@ def raw_x(value):
 
 @dataclass(frozen=True)
 class Record:
-    category: str         # Enemy, Egg, Event, Warp exit, Warp entrance, Fox spawn
+    category: str         # Enemy, Egg, Event, Warp exit, Void entrance, Fox spawn
     ordinal: int
     x: int                # game world X, exact to record precision
     y: int | None         # projected atlas Y, None if absent/unmappable
@@ -128,7 +130,7 @@ def parse_level(rom: bytes, level: int, terrain=None) -> list[Record]:
         result = _resolve_egg_terrain(result, terrain)
         result.extend(_find_hidden_warp_entrances(terrain))
     result.append(_read_initial_fox_spawn(rom, level))
-    order={'Fox spawn':0, 'Warp entrance':1, 'Event':2,
+    order={'Fox spawn':0, 'Void entrance':1, 'Event':2,
            'Enemy':3, 'Egg':4, 'Warp exit':5}
     return sorted(result, key=lambda r: (r.x, order[r.category], r.ordinal))
 
@@ -171,16 +173,12 @@ def _resolve_egg_terrain(records: list[Record], model) -> list[Record]:
         candidates=tiles.get(r.x,[])
         if len(candidates)==1:
             x,y=candidates[0]
-            detail=(r.details+
-                f'\n\nTerrain match: metatile $18 at X={x} Y={y} (atlas).\n'
-                'This Y is derived from visible terrain, NOT stored in the egg record.\n'
-                'Reward preview is drawn directly above the egg tile.')
+            detail=r.details+f'\nTerrain metatile $18: X={x}, atlas Y={y} (derived)'
             result.append(replace(r,y=y,details=detail))
         else:
-            msg=('No visible metatile $18 at this X.' if not candidates else
-                 'Multiple egg metatiles at this X: '+str(candidates))
-            result.append(replace(r,details=r.details+'\n\nUnresolved egg terrain: '+msg+
-                        '\nA full-height guide is shown; reward height is not guessed.'))
+            msg=('No matching terrain metatile $18' if not candidates else
+                 'Multiple matching terrain metatiles $18: '+str(candidates))
+            result.append(replace(r,details=r.details+'\nTerrain: '+msg))
     return result
 
 
@@ -191,23 +189,19 @@ def _read_initial_fox_spawn(rom: bytes, level: int) -> Record:
     supplies low Y=$90 for a normal stage, or $10 for warp layouts.
     This is the *initialisation value*, not a respawn/transition policy.
     """
-    o=0x4405+level
+    o=SPAWN_BAND_TABLE+level
     band=rom[o]
     low=0x10 if level>=0x15 else 0x90
     game_y=(band<<8)|low
-    atlas_y=game_y_to_atlas(game_y)
+    atlas_y=(atlas_spawn_y(level,band) if band in SPAWN_BANDS else None)
     x=0x0070
     name='Fox initial spawn'
-    details=(f'{name} (derived from startup code)\n\n'
+    details=(f'{name}\n\n'
              f'Y-band table ROM offset: {hx(o,5)} ; byte: {hx(band)}\n'
-             'Initialisation code: ROM $43E9-$4441\n'
              f'Initial world X: {x} = {hx(x,4)} ; RAM $C031-$C032 = {raw_x(x)}\n'
              f'Initial game Y: {hx(game_y,4)} ; RAM $C034-$C035 = {raw_x(game_y)}\n'
-             f'Atlas Y: {atlas_y if atlas_y is not None else "not in normal bands"}\n'
-             f'Y low byte: {hx(low)} ({"warp layout" if level>=0x15 else "normal stage"})\n\n'
-             'This is the starting coordinate loaded by the normal level\n'
-             'initialisation routine, not a sprite bounding rectangle.\n'
-             'Respawns and in-game warp transitions might use other code.')
+             f'Atlas Y: {atlas_y if atlas_y is not None else "unmapped"}\n'
+             f'Y low byte: {hx(low)} ({"warp layout" if level>=0x15 else "normal stage"})')
     return Record('Fox spawn',0,x,atlas_y,band,name,o,rom[o:o+1],details)
 
 
@@ -250,20 +244,16 @@ def _find_hidden_warp_entrances(model) -> list[Record]:
         elif 0 <= target < 0x15:
             # Normal stages have no warp-exit pointer list.
             destination_details=(
-                f'ENTERS NORMAL LEVEL: {normal_stage_label(target)} [${target:02X}]\n'
-                'The normal stage is the destination; no warp-layout exit table applies.\n')
+                f'ENTERS NORMAL LEVEL: {normal_stage_label(target)} [${target:02X}]\n')
         else:
             # Preserve unknown destinations for inspection; edits remain validated.
             destination_details=(
-                f'UNDEFINED DESTINATION: ${target:02X}\n'
-                'No ROM-defined level descriptor exists for this index.\n')
+                f'UNDEFINED DESTINATION: ${target:02X}\n')
         details=(f'{name}\n\n'
                  +destination_details+
                  f'Destination level index: {hx(target)} (RAM $C020 when entered)\n'
                  f'Void selection thresholds: ROM $2CA7B ({bytes(thresholds).hex(" ").upper()})\n'
                  f'Destination index offset: ${warp_base:02X} (ROM $2CA6C)\n'
-                 'The entrance tile does not carry its own destination field:\n'
-                 'the game calculates the destination from the current stage index.\n\n'
                  f'Atlas top-left: X={x} = {hx(x,4)}, Y={y}\n'
                  f'Footprint: 32 × 16 atlas pixels\n'
                  f'First metatile reference: ROM {hx(left["physical"],5)} '
@@ -272,12 +262,8 @@ def _find_hidden_warp_entrances(model) -> list[Record]:
                  f'(CPU {hx(right["cpu"],4)}), value $19\n'
                  f'Shared definition: bank {hx(model.bank)} CPU {hx(meta_addr,4)} '
                  f'(ROM {hx(model.physical(meta_addr),5)})\n'
-                 f'Shared definition bytes: {raw_definition.hex(" ").upper()}\n\n'
-                 'This is an entrance encoded IN THE TERRAIN; there is no\n'
-                 'separate eight-byte event or entrance placement record.\n'
-                 'The highlight indicates the hidden tile area, not\n'
-                 'the state of its three-hit opening animation.')
-        result.append(Record('Warp entrance',ordinal,x,y,0x19,name,
+                 f'Shared definition bytes: {raw_definition.hex(" ").upper()}')
+        result.append(Record('Void entrance',ordinal,x,y,0x19,name,
                              left['physical'],left['raw'],details))
     return result
 
@@ -310,10 +296,7 @@ def _read_enemies(rom, level):
               f'Packed position: {hx(packed)} (low nibble {hx(band)})\n'
               f'Raw Y field: {hx(y_raw)}\n'
               f'Decoded game Y: {hx(game_y,4)} ; RAM byte order {raw_x(game_y)}\n'
-              f'Atlas Y: {"unmapped (special vertical selector)" if y is None else y}\n\n'
-              'The Y coordinate encoding is confirmed in the enemy spawner.\n'
-              'The marker is the object origin, not necessarily the sprite top-left.\n'
-              'Unusual bands outside $01-$03 remain unprojected.')
+              f'Atlas Y: {"unmapped" if y is None else y}')
         result.append(Record('Enemy',ordinal,x,y,t,name,o,b,desc))
     raise ValueError('Monster list missing terminator')
 
@@ -338,12 +321,8 @@ def _read_eggs(rom, level):
               f'Section {section}; local X: {hx(packed & 0xF0)}\n'
               f'WORLD X: {x} = {hx(x,4)}\n'
               f'X in RAM byte order: {raw_x(x)}\n'
-              f'Contents nibble: {hx(t)}\n\n'
-              'Y IS NOT STORED in an egg-contents record.\n'
-              'The visible egg is encoded in background metatile $18.\n'
-              'If exactly one egg tile shares this X, its atlas Y is derived\n'
-              'and used to draw the reward preview above the egg. Otherwise\n'
-              'the red X guide is retained without an invented Y coordinate.')
+              f'Contents nibble: {hx(t)}\n'
+              'Y field: not stored')
         result.append(Record('Egg',ordinal,x,None,t,name,o,b,desc))
     raise ValueError('Egg list missing terminator')
 
@@ -372,12 +351,9 @@ def _read_events(rom, level):
                 f'OBJECT X: {x} = {hx(x,4)} ; RAM bytes {raw_x(x)}\n'
                 f'OBJECT Y (raw game coordinate): {hx(raw_y,4)} ; bytes {raw_x(raw_y)}\n'
                 f'Atlas Y (three 224px bands): {"unmapped" if y is None else y}\n'
-                f'Last parameter byte: {hx(b[7])}\n')
+                f'Last parameter byte: {hx(b[7])}')
         if t in (0x20,0x21) and b[7] in (0x40,0x50,0x60):
-            detail+=f'Observed staircase span: {b[7]//16} retracting steps\n'
-        detail+=('\nNOTE: trigger X is NOT the same as object X.\n'
-                 'The game Y coordinate is decoded; a sprite or effect may\n'
-                 'be drawn at an offset from this object reference point.')
+            detail+=f'\nStaircase span: {b[7]//16} retracting steps'
         result.append(Record('Event',ordinal,x,y,t,name,o,b,detail,trigger))
     raise ValueError('Event list missing terminator')
 
@@ -399,8 +375,7 @@ def _read_warp_exits(rom, level):
                 f'Raw bytes: {b.hex(" ").upper()}\n'
                 f'Packed X / section: {hx(packed)} / {packed & 0x0F}\n'
                 f'Approximate X: {x} = {hx(x,4)} ; RAM bytes {raw_x(x)}\n'
-                f'Destination level index: {hx(dest)} = {dest_name}\n\n'
-                'The X representation follows the warp-exit table audit.\n'
-                'Y and exact entrance/exit trigger semantics are not decoded.')
+                f'Destination level index: {hx(dest)} = {dest_name}\n'
+                'Y field: not stored')
         result.append(Record('Warp exit',ordinal,x,None,dest,name,o,b,detail))
     return result

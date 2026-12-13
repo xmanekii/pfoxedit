@@ -58,9 +58,8 @@ def test_compact_details_preview_and_unique_level_list(tmp_path):
                              if levels else ['  None'])
         assert 'Section' not in level_lines[0]
         assert 'X ' not in level_lines[0]
-        with patch.object(W.QMessageBox,'information') as show:
-            window.show_help()
-            help_text=show.call_args.args[2]
-        assert 'Eggs edit only their contents.\nTo make a void entrance' in help_text
+        assert not hasattr(window,'show_help')
+        help_menu=window.menuBar().actions()[-1].menu()
+        assert [action.text() for action in help_menu.actions()]==['About']
     finally:
         window.close()

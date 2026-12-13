@@ -6,7 +6,7 @@ from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 
 from pfox.gui.qt_graphics import pil_pixmap
 from pfox.support.gui_geometry import fit_nearest
-from pfox.support.brush_gallery_logic import grid_columns, CELL_HEIGHT
+from pfox.support.gallery_zoom import thumbnail_cell_size
 
 
 
@@ -79,7 +79,7 @@ def resized_tile_preview(image,box=(72,72)):
 
 
 class ResponsiveBrushGrid(W.QListWidget):
-    """Wrap palette items to the viewport width, including after splitter moves."""
+    """Wrap fixed-size thumbnail cells without distributing spare row width."""
     def __init__(self,parent=None):
         super().__init__(parent)
         self.setViewMode(W.QListView.ViewMode.IconMode)
@@ -87,6 +87,7 @@ class ResponsiveBrushGrid(W.QListWidget):
                            W.QSizePolicy.Policy.Preferred)
         self.setMinimumWidth(0)
         self.setFlow(W.QListView.Flow.LeftToRight)
+        self.setLayoutDirection(C.Qt.LayoutDirection.LeftToRight)
         self.setWrapping(True)
         self.setResizeMode(W.QListView.ResizeMode.Adjust)
         self.setMovement(W.QListView.Movement.Static)
@@ -94,20 +95,19 @@ class ResponsiveBrushGrid(W.QListWidget):
         self.setBatchSize(80)
         self.setUniformItemSizes(True)
         self.setWordWrap(False)
-        self.setSpacing(1)
+        self.setSpacing(2)
         self.setIconSize(C.QSize(56,58))
         self.setVerticalScrollMode(W.QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSelectionMode(W.QAbstractItemView.SelectionMode.SingleSelection)
         self.setFocusPolicy(C.Qt.FocusPolicy.StrongFocus)
         self.setMinimumHeight(160)
-        self.setStyleSheet('''QListWidget::item { padding: 3px 1px; border: 2px solid transparent; border-radius: 4px; }
+        self.setStyleSheet('''QListWidget::item { padding: 0; border: 1px solid transparent; border-radius: 3px; }
                               QListWidget::item:selected { background: palette(highlight);
-                                color: palette(highlighted-text); border: 2px solid #D3B5EF; }
+                                color: palette(highlighted-text); border: 1px solid #D3B5EF; }
                               QListWidget::item:hover:!selected { background: palette(alternate-base); }''')
         self._last_viewport_width=None
-        self._minimum_cell_width=78
-        self._cell_height=CELL_HEIGHT
+        self._cell_width,self._cell_height=thumbnail_cell_size(56,58)
         self._reflow_queued=False
         self.viewport().installEventFilter(self)
         self._reflow()
@@ -132,9 +132,9 @@ class ResponsiveBrushGrid(W.QListWidget):
         self._reflow()
 
     def set_thumbnail_metrics(self, icon_width:int, icon_height:int,
-                              minimum_cell_width:int, cell_height:int):
-        """Reflow at the new icon size, including after a splitter resize."""
-        self._minimum_cell_width=max(1,int(minimum_cell_width))
+                              cell_width:int, cell_height:int):
+        """Set fixed cell dimensions; a resize changes columns, not gaps."""
+        self._cell_width=max(1,int(cell_width))
         self._cell_height=max(1,int(cell_height))
         self.setIconSize(C.QSize(max(1,int(icon_width)), max(1,int(icon_height))))
         self._last_viewport_width=None
@@ -143,9 +143,7 @@ class ResponsiveBrushGrid(W.QListWidget):
 
     def _reflow(self):
         viewport_width=self.viewport().width()
-        width=max(1,viewport_width-9)
-        _cols,cell_width=grid_columns(width,self._minimum_cell_width)
-        desired=C.QSize(max(1,cell_width-2),self._cell_height)
+        desired=C.QSize(self._cell_width,self._cell_height)
         if self.gridSize()!=desired:
             self.setGridSize(desired)
         if viewport_width!=self._last_viewport_width:
@@ -155,11 +153,17 @@ class ResponsiveBrushGrid(W.QListWidget):
 
 
 class DefinitionGallery(W.QListWidget):
-    """Structure-library icons reflow into rows at any zoom/sidebar width."""
+    """Structure-library icons wrap with fixed gaps at every zoom level."""
     def __init__(self,parent=None):
         super().__init__(parent)
         self._wanted_icon=C.QSize(76,68)
-        self._wanted_cell=C.QSize(100,94)
+        self._wanted_cell=C.QSize(*thumbnail_cell_size(76,68))
+        self.setFlow(W.QListView.Flow.LeftToRight)
+        self.setLayoutDirection(C.Qt.LayoutDirection.LeftToRight)
+        self.setWrapping(True)
+        self.setUniformItemSizes(True)
+        self.setTextElideMode(C.Qt.TextElideMode.ElideRight)
+        self.setSpacing(2)
         self._reflow_queued=False
         self.viewport().installEventFilter(self)
         self.setHorizontalScrollBarPolicy(C.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -191,15 +195,11 @@ class DefinitionGallery(W.QListWidget):
         self._reflow()
 
     def _reflow(self):
-        available=max(1,self.viewport().width()-8)
-        cell_w=min(self._wanted_cell.width(),available)
-        icon_w=min(self._wanted_icon.width(),max(1,cell_w-5))
-        cell=C.QSize(cell_w,self._wanted_cell.height())
-        icon=C.QSize(icon_w,self._wanted_icon.height())
-        if self.gridSize()!=cell:
-            self.setGridSize(cell)
-        if self.iconSize()!=icon:
-            self.setIconSize(icon)
+        if self.gridSize()!=self._wanted_cell:
+            self.setGridSize(self._wanted_cell)
+        if self.iconSize()!=self._wanted_icon:
+            self.setIconSize(self._wanted_icon)
+        # Qt wraps whole cells; any unused space stays at the right edge.
         self.doItemsLayout()
 
 
@@ -353,6 +353,9 @@ class PixelView(W.QGraphicsView):
         self.setTransformationAnchor(W.QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setBackgroundBrush(G.QBrush(G.QColor('#151515')))
         self.setCursor(C.Qt.CursorShape.CrossCursor)
+        # Scrollbars need a normal cursor, not the canvas crosshair.
+        for bar in (self.horizontalScrollBar(),self.verticalScrollBar()):
+            bar.setCursor(C.Qt.CursorShape.ArrowCursor)
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
         self.setFocusPolicy(C.Qt.FocusPolicy.StrongFocus)

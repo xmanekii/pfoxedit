@@ -11,6 +11,7 @@ from pfox.rom.structure_library import LibraryRenderer
 from pfox.gui.qt_graphics import ObjectSprites
 from pfox.gui.qt_theme import use_theme
 from pfox.rom.level_screenshot import compose_level_screenshot
+from pfox.support.appearance_preferences import APPEARANCE_DEFAULTS, APPEARANCE_LABELS
 
 APP_DIR=Path(__file__).resolve().parents[2]
 APP_VERSION='1.0.1'
@@ -44,6 +45,11 @@ class MainWindow(W.QMainWindow):
         self._renderer_cache=None
         self._renderer_revision=-1
         self.boss_warning_shown=False
+        self.settings=C.QSettings('manekii','pfoxedit')
+        self.appearance={
+            key:self.settings.value('appearance/'+key,default,type=bool)
+            for key,default in APPEARANCE_DEFAULTS.items()
+        }
         self.sprites=ObjectSprites(APP_DIR/'object_sprites.json')
         self._menus()
         self.tabs=W.QTabWidget()
@@ -53,7 +59,7 @@ class MainWindow(W.QMainWindow):
         self.game_data_panel=GameDataPanel(self)
         self.tabs.addTab(self.level_panel,'Levels')
         self.tabs.addTab(self.structures_panel,'Structures')
-        self.tabs.addTab(self.game_data_panel,'Warp Data')
+        self.tabs.addTab(self.game_data_panel,'Void rules')
         self.allocation_panel=AllocationPanel(self)
         self.tabs.addTab(self.allocation_panel,'Data allocation')
         self.level_shortcut=G.QShortcut(G.QKeySequence('Alt+A'),self)
@@ -83,10 +89,11 @@ class MainWindow(W.QMainWindow):
         redo=edit.addAction('Redo')
         redo.setShortcut(G.QKeySequence.StandardKey.Redo)
         redo.triggered.connect(self.redo)
+        preferences=self.menuBar().addMenu('&Preferences')
+        preferences.addAction('Appearance…',self.show_appearance)
         helpmenu=self.menuBar().addMenu('&Help')
-        helpmenu.addAction('Editing rules and ROM limits',self.show_help)
-        helpmenu.addSeparator()
-        helpmenu.addAction('About',self.show_about)
+        about=helpmenu.addAction('About',self.show_about)
+        about.setShortcut('F1')
 
     def index(self):
         if self.document is None:raise RuntimeError('No ROM loaded')
@@ -220,7 +227,7 @@ class MainWindow(W.QMainWindow):
         previous_renderer=self._renderer_cache
         edit_kind=edit[0] if edit is not None else None
         object_only=edit_kind in ('place_enemy','place_event','place_egg_spawn',
-                                  'move_object','remove_object','edit_warp_exit')
+                                  'move_object','remove_object','edit_warp_exit','set_fox_spawn_band')
         if object_only:
             # Gameplay-object records do not affect terrain reference counts.
             self._index_revision=self.document.revision
@@ -243,7 +250,7 @@ class MainWindow(W.QMainWindow):
             self.level_panel.update_painted_screen(edit[1][1],edit[1][2])
         elif (edit is not None and edit[0] in
               ('place_enemy','place_event','place_egg_spawn',
-               'move_object','remove_object','edit_warp_exit')
+               'move_object','remove_object','edit_warp_exit','set_fox_spawn_band')
                 and (edit[1][1] if edit[0] in ('move_object','remove_object')
                      else edit[1][0])==self.level_panel.level):
             self.level_panel.refresh_object_markers()
@@ -318,30 +325,46 @@ class MainWindow(W.QMainWindow):
         layout.addWidget(buttons)
         return dialog
 
+    def set_appearance(self,key,value):
+        """Apply appearance changes immediately without touching the ROM."""
+        if key not in APPEARANCE_DEFAULTS:
+            raise KeyError(key)
+        value=bool(value)
+        if self.appearance[key]==value:
+            return
+        self.appearance[key]=value
+        self.settings.setValue('appearance/'+key,value)
+        self.level_panel.apply_appearance(key)
+
+    def create_appearance_dialog(self):
+        """Build the dialog; checkbox changes take effect immediately."""
+        dialog=W.QDialog(self)
+        dialog.setWindowTitle('Appearance')
+        dialog.setMinimumWidth(415)
+        layout=W.QVBoxLayout(dialog)
+        checkboxes={}
+        for key,label in APPEARANCE_LABELS.items():
+            check=W.QCheckBox(label)
+            check.setChecked(self.appearance[key])
+            check.toggled.connect(lambda enabled,k=key:self.set_appearance(k,enabled))
+            layout.addWidget(check)
+            checkboxes[key]=check
+        layout.addSpacing(8)
+        buttons=W.QDialogButtonBox(W.QDialogButtonBox.StandardButton.Close)
+        reset=W.QPushButton('Restore defaults')
+        buttons.addButton(reset,W.QDialogButtonBox.ButtonRole.ResetRole)
+        reset.clicked.connect(lambda _checked=False:[
+            checkboxes[k].setChecked(default)
+            for k,default in APPEARANCE_DEFAULTS.items()])
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        return dialog
+
+    def show_appearance(self):
+        self.create_appearance_dialog().exec()
+
     def show_about(self):
         self.create_about_dialog().exec()
-
-    def show_help(self):
-        W.QMessageBox.information(self,'Editing rules',
-          'Screens and shared structures use the original bank-local 8-bit IDs.\n\n'
-          'Ctrl+click draws a selected screen in Levels or a selected '
-          'substructure within its parent in Structures. Double-click a screen '
-          'or a child substructure to open its definition.\n\n'
-          'Painting directly inside a shared definition edits all its occurrences.\n\n'
-          'Eggs edit only their contents.\n'
-          'To make a void entrance, paint two special metatiles $19 '
-          'horizontally adjacent in Structures.\n\n'
-          'Drag existing enemies and event objects in Levels to move them. '
-          'Bosses and egg spawns cannot be dragged.\n\n'
-          'Adding enemy, egg or event entries can relocate their list to a '
-          'bounded free ROM region; an edit is refused if there is insufficient space.\n\n'
-          'Bosses are included experimentally but do not work correctly when '
-          'placed freely.\n\n'
-          'Alt+A opens Levels and Alt+S opens Structures. In Structures, '
-          'Alt+Left goes Back and Alt+Right goes Forward '
-          'through previously viewed definitions (including other banks).\n\n'
-          'No graphics/sprite editing is performed. Read-only object_sprites.json '
-          'is used for preview sprites.')
 
     def closeEvent(self,event):
         if self.document and self.document.dirty:
@@ -356,7 +379,7 @@ class MainWindow(W.QMainWindow):
 def main(argv=None):
     import argparse
     parser=argparse.ArgumentParser(description='pfoxedit: Psycho Fox ROM level editor')
-    parser.add_argument('--rom',type=Path,help='Your 256 KiB headerless Psycho Fox ROM')
+    parser.add_argument('rom',nargs='?',type=Path,help='Your 256 KiB headerless Psycho Fox ROM')
     args=parser.parse_args(argv)
     app=W.QApplication(sys.argv[:1])
     app.setApplicationName('pfoxedit')

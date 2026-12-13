@@ -5,6 +5,7 @@ from pathlib import Path
 from PIL import Image
 from PyQt6 import QtGui
 from pfox.rom.sprite_recipes import SpriteTiles, validate_recipe
+from pfox.support.event_artwork import event_preview_image
 
 
 def pil_pixmap(image:Image.Image)->QtGui.QPixmap:
@@ -29,6 +30,8 @@ class ObjectSprites:
         self.recipes={}
         if self.path.exists():
             data=json.loads(self.path.read_text(encoding='utf8'))
+            if data.get('version') not in (2,3):
+                raise ValueError('Unsupported sprite recipe version')
             if not isinstance(data.get('recipes'),dict):
                 raise ValueError('object_sprites.json is missing a recipes object')
             for k,v in data['recipes'].items():
@@ -37,25 +40,25 @@ class ObjectSprites:
         self._cache={}
 
     def recipe(self,kind:str,ident:int|None=None):
-        if kind=='fox':return self.recipes.get('fox')
+        if kind in ('fox','void') and ident is None:
+            return self.recipes.get(kind)
         if ident is None:return None
         keys=[f'{kind}:{ident:02x}']
-        if kind=='enemy':keys.append(f'{ident:02x}')
+        if kind=='enemy':
+            # Boss records are stored in the enemy table.
+            keys += [f'boss:{ident:02x}',f'{ident:02x}']
         return next((self.recipes[k] for k in keys if k in self.recipes),None)
 
-    def sprite(self,rom:bytes,kind:str,ident:int|None=None)->tuple[QtGui.QPixmap,dict]|None:
+    def sprite(self,rom:bytes,kind:str,ident:int|None=None,*,palette_icon=False)->tuple[QtGui.QPixmap,dict]|None:
         recipe=self.recipe(kind,ident)
         if recipe is None or not recipe['pieces']:
             return None
-        world=recipe['tilesheet']
-        key=(world,kind,ident)
+        key=(kind,ident,palette_icon)
         if key not in self._cache:
-            tiles=self._tile_sources.get(world)
-            if tiles is None:
-                tiles=SpriteTiles(rom,world)
-                self._tile_sources[world]=tiles
-            img=tiles.compose(recipe)
-            self._cache[key]=(pil_pixmap(img),recipe)
+            image=self._compose(rom,recipe)
+            if kind=='event':
+                image=event_preview_image(image,ident,palette_icon=palette_icon)
+            self._cache[key]=(pil_pixmap(image),recipe)
         return self._cache[key]
 
     def sprite_image(self,rom:bytes,kind:str,ident:int|None=None)->tuple[Image.Image,dict]|None:
@@ -67,12 +70,15 @@ class ObjectSprites:
         recipe=self.recipe(kind,ident)
         if recipe is None or not recipe['pieces']:
             return None
-        world=recipe['tilesheet']
-        tiles=self._tile_sources.get(world)
+        return self._compose(rom,recipe),recipe
+
+    def _compose(self,rom,recipe):
+        state=(recipe['tilesheet'],recipe['graphics_source'],recipe['palette'])
+        tiles=self._tile_sources.get(state)
         if tiles is None:
-            tiles=SpriteTiles(rom,world)
-            self._tile_sources[world]=tiles
-        return tiles.compose(recipe),recipe
+            tiles=SpriteTiles(rom,*state)
+            self._tile_sources[state]=tiles
+        return tiles.compose(recipe)
 
     def clear(self):
         self._cache.clear()

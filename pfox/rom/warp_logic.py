@@ -76,7 +76,7 @@ def level_ranges(thresholds,base) -> tuple[WarpRange,...]:
     return tuple(out)
 
 
-def validate_settings(thresholds,base,*,strict_targets=False):
+def validate_settings(thresholds,base,*,strict_targets=False,allow_undefined=False):
     thresholds=tuple(int(t) for t in thresholds)
     if len(thresholds)!=THRESHOLD_COUNT:
         raise WarpLogicError('Exactly seven thresholds must be supplied')
@@ -90,7 +90,7 @@ def validate_settings(thresholds,base,*,strict_targets=False):
     computed=[(level,destination(level,thresholds,int(base)))
               for level in range(NORMAL_LEVELS)]
     bad=[(level,target) for level,target in computed if target>WARP_LAST]
-    if bad:
+    if bad and not allow_undefined:
         level,target=bad[0]
         raise WarpLogicError(
             f'Level index ${level:02X} would enter undefined level ${target:02X}; '
@@ -102,6 +102,13 @@ def validate_settings(thresholds,base,*,strict_targets=False):
             raise WarpLogicError(f'Level index ${level:02X} would enter ordinary stage '
                                  f'${target:02X}, outside warp layouts ($15–$1C).')
     return thresholds,int(base)
+
+
+def undefined_destinations(thresholds,base):
+    """Source and destination indices that lack original level descriptors."""
+    return tuple((source,destination(source,thresholds,base))
+                 for source in range(NORMAL_LEVELS)
+                 if destination(source,thresholds,base)>WARP_LAST)
 
 
 def destination_name(index: int) -> str:

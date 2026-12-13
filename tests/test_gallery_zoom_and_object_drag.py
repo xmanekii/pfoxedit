@@ -5,10 +5,14 @@ from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
-from pfox.support.gallery_zoom import change_zoom, scaled_size, MIN_ZOOM, MAX_ZOOM
+from pfox.support.gallery_zoom import (
+    change_zoom, scaled_size, thumbnail_cell_size, MIN_ZOOM, MAX_ZOOM,
+    fitted_structure_icon_size, structure_thumbnail_cell_size, STRUCTURE_PIXELS,
+    DEFAULT_LEVEL_SCREEN_ZOOM,
+)
 from pfox.support.gui_geometry import fit_nearest, thumbnail_letterbox
 from pfox.support.object_drag import movable_record, drag_position, shifted_event_trigger
-from pfox.support.void_geometry import void_thumbnail
+from pfox.support.void_geometry import void_thumbnail, fitted_void_thumbnail
 
 
 def test_gallery_zoom_100_percent_preserves_current_metrics():
@@ -37,7 +41,10 @@ def test_zoom_steps_and_clamps():
     assert change_zoom(100,-1)==90
     assert change_zoom(MAX_ZOOM,1)==MAX_ZOOM
     assert change_zoom(MIN_ZOOM,-1)==MIN_ZOOM
+    assert MAX_ZOOM==300
     assert scaled_size(100,94,150)==(150,141)
+    assert scaled_size(76,68,300)==(228,204)
+    assert scaled_size(56,58,300)==(168,174)
 
 
 def test_drag_only_regular_enemies_and_events():
@@ -45,7 +52,7 @@ def test_drag_only_regular_enemies_and_events():
     assert movable_record('Enemy',0x01,bosses)
     assert movable_record('Event',0x01,bosses)
     assert not movable_record('Enemy',0x11,bosses)
-    for cat in ('Boss','Egg','Screen','Fox spawn','Warp entrance','Warp exit'):
+    for cat in ('Boss','Egg','Screen','Fox spawn','Void entrance','Warp exit'):
         assert not movable_record(cat,1,bosses)
 
 
@@ -65,3 +72,61 @@ def test_event_trigger_moves_by_same_horizontal_delta():
     assert shifted_event_trigger(None,32) is None
     assert shifted_event_trigger(0,-16) is None
     assert shifted_event_trigger(0xffff,16) is None
+
+
+def test_thumbnail_padding_is_fixed_at_all_zooms():
+    for base in ((56,58),(76,68)):
+        for zoom in (40,70,100,150,200,300):
+            iw, ih = scaled_size(*base, zoom)
+            cw, ch = thumbnail_cell_size(iw, ih)
+            assert cw-iw == 8
+            assert ch-ih == 22
+    assert thumbnail_cell_size(56,58) == (64,80)
+    assert thumbnail_cell_size(76,68) == (84,90)
+
+
+def test_structure_icons_do_not_letterbox_skinny_artwork():
+    """The actual thumbnail image should have no grey band at any zoom."""
+    for kind in ('Halfscreen', 'Strip'):
+        source = Image.new('RGB', STRUCTURE_PIXELS[kind], '#E02040')
+        for zoom in (40, 100, 130, 200, 300):
+            box_w, box_h = scaled_size(76, 68, zoom)
+            expected = fitted_structure_icon_size(
+                kind, box_w, box_h, fractional=zoom != 100)
+            icon = fitted_void_thumbnail(source, (), box_w, box_h,
+                                         fractional=zoom != 100)
+            assert icon.size == expected
+            assert icon.getpixel((0, 0)) == (224, 32, 64)
+            assert icon.getpixel((icon.width - 1, icon.height - 1)) == (224, 32, 64)
+            assert icon.width < box_w  # No hidden fixed-width background.
+
+
+def test_structure_cells_have_fixed_layout_padding_not_zoomed_image_padding():
+    for kind in ('Halfscreen', 'Strip'):
+        for base in ((76, 68), (56, 58)):
+            for zoom in (40, 100, 150, 300):
+                box_w, box_h = scaled_size(*base, zoom)
+                iw, ih = fitted_structure_icon_size(
+                    kind, box_w, box_h, fractional=zoom != 100)
+                cw, ch = structure_thumbnail_cell_size(kind, iw, ih)
+                assert ch - ih == 22
+                assert cw >= iw + (10 if kind == 'Strip' else 8)
+                assert cw >= (30 if kind == 'Strip' else 38)  # Room for the ID.
+    assert fitted_structure_icon_size('Strip', 76, 68) == (9, 68)
+    assert fitted_structure_icon_size('Halfscreen', 76, 68) == (38, 68)
+
+
+def test_compact_strips_and_new_default_screen_size():
+    # Strip artwork has fixed gutters, not proportional grey padding.
+    strip_box=scaled_size(76,68,140)
+    strip_icon=fitted_structure_icon_size('Strip',*strip_box,fractional=True)
+    assert strip_icon[0] < strip_box[0]
+    strip_cell=structure_thumbnail_cell_size('Strip',*strip_icon)
+    assert strip_cell[0]==30  # Formerly 38 pixels, even for a very thin strip.
+    # Three screen brush cells fit into the existing 400px Levels sidebar.
+    assert DEFAULT_LEVEL_SCREEN_ZOOM == 160
+    iw,ih=scaled_size(56,58,DEFAULT_LEVEL_SCREEN_ZOOM)
+    assert (iw,ih)==(90,93)
+    cw,ch=thumbnail_cell_size(iw,ih)
+    assert 3*cw+2*2 < 400
+    assert MIN_ZOOM <= 100 < 140 < 160 <= MAX_ZOOM

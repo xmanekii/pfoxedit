@@ -119,7 +119,7 @@ def test_void_paint_and_derived_layout(doc):
         s=mm.get_screen(mm.descriptors[level],xx//256,y//224)
         assert s.meta[(y%224)//16][(xx%256)//16]==0x19
     rr=parse_level(doc.build_rom(),level,mm)
-    assert any(r.category=='Warp entrance' and r.x==x for r in rr)
+    assert any(r.category=='Void entrance' and r.x==x for r in rr)
     assert warp_layout_for_stage(doc.build_rom(),level)==0x15
 
 

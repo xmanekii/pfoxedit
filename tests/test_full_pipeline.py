@@ -88,8 +88,8 @@ def test_warp_exit_fixed_record_edit():
 def test_bundled_object_sprite_recipes():
     from pfox.rom.sprite_recipes import validate_recipe
     data=json.loads((ROOT/'object_sprites.json').read_text())
-    assert data['version']==2
-    assert len(data['recipes'])==15
+    assert data['version']==3
+    assert len(data['recipes'])==37
     assert {f'enemy:{i:02X}' for i in range(8)} <= set(data['recipes'])
     assert {f'egg:{i:02X}' for i in range(6)} <= set(data['recipes'])
     assert 'fox' in data['recipes']

@@ -9,14 +9,27 @@ from pfox.rom.structure_library import bank_for_level
 from pfox.rom.overlays import parse_level, egg_tiles_for_level, EVENT_TYPES, EGG_TYPES
 from pfox.gui.qt_graphics import pil_pixmap
 from pfox.support.egg_render_geometry import egg_sprite_top_left
-from pfox.support.gui_geometry import thumbnail_letterbox, snap_for_tool
+from pfox.support.void_geometry import void_metatile_cells, mark_void_tiles, void_thumbnail
+from pfox.support.gui_geometry import snap_for_tool
 from pfox.support.level_screen_gallery import present_screen_counts, screen_palette_ids
+from pfox.support.gallery_zoom import change_zoom as step_gallery_zoom, scaled_size, thumbnail_cell_size, MIN_ZOOM, MAX_ZOOM, DEFAULT_LEVEL_SCREEN_ZOOM
+from pfox.support.appearance_preferences import APPEARANCE_DEFAULTS, draw_egg_line
 from pfox.support.editor_interactions import should_paint_screen
 from pfox.support.object_drag import movable_record, drag_position, shifted_event_trigger
+from pfox.support.fox_spawn import atlas_spawn_y, snapped_spawn_band
+from pfox.support.event_artwork import (
+    LEVEL_ART_EVENTS, PISTON_SPACING, event_art_origin, event_art_positions,
+    event_art_bounds,
+)
 
 
 
-from pfox.gui.ui_widgets import hex_spin, qlabel, section_label, separator, scene_text, palette_icon, ResponsiveBrushGrid, CompactObjectGrid, ArtworkPreview, PixelView
+from pfox.gui.ui_widgets import hex_spin, qlabel, section_label, scene_text, palette_icon, ResponsiveBrushGrid, CompactObjectGrid, ArtworkPreview, PixelView
+
+EVENT_BORDER_COLOUR = '#7AD1CF'
+EVENT_SELECTED_COLOUR = '#FFE04D'
+FOX_BORDER_COLOUR = '#95E6A1'
+FOX_SELECTED_COLOUR = '#FFAA35'
 
 class LevelPanel(W.QWidget):
     """Artwork, gameplay overlay, paint palettes and record inspector."""
@@ -36,6 +49,11 @@ class LevelPanel(W.QWidget):
         self._ctrl_in_canvas=False
         self._needs_render=False
         self._object_drag=None
+        settings=getattr(host,'settings',None)
+        zoom=settings.value('levels/screens_zoom',DEFAULT_LEVEL_SCREEN_ZOOM,type=int) if settings else DEFAULT_LEVEL_SCREEN_ZOOM
+        self.screen_zoom=max(MIN_ZOOM,min(MAX_ZOOM,zoom))
+        fraction=settings.value('levels/screens_height_percent',55,type=int) if settings else 55
+        self._screens_height_percent=max(20,min(80,fraction))
         self._build()
 
     def _build(self):
@@ -61,10 +79,6 @@ class LevelPanel(W.QWidget):
         self.zoom_in.clicked.connect(lambda:self.adjust_zoom(1))
         toolbar.addWidget(self.zoom_in)
         toolbar.addSpacing(10)
-        self.show_grid=W.QCheckBox('Section grid')
-        self.show_grid.setChecked(True)
-        self.show_grid.toggled.connect(self.render)
-        toolbar.addWidget(self.show_grid)
         self.show_objects=W.QCheckBox('Object overlays')
         self.show_objects.setChecked(True)
         self.show_objects.toggled.connect(self.render)
@@ -76,6 +90,10 @@ class LevelPanel(W.QWidget):
 
         split=W.QSplitter(C.Qt.Orientation.Horizontal)
         outer.addWidget(split,1)
+        sidebar=W.QSplitter(C.Qt.Orientation.Vertical)
+        sidebar.setMinimumWidth(185)
+        sidebar.setMaximumWidth(850)
+        sidebar.setChildrenCollapsible(False)
         palettes_scroll=W.QScrollArea()
         palettes_scroll.setWidgetResizable(True)
         palettes_scroll.setMinimumWidth(185)
@@ -91,12 +109,6 @@ class LevelPanel(W.QWidget):
         v.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
         v.setSpacing(4)
         v.setContentsMargins(4,4,4,4)
-        heading=section_label('Draw · Click a sprite to choose')
-        heading.setMinimumWidth(0)
-        heading.setSizePolicy(W.QSizePolicy.Policy.Ignored,
-                              W.QSizePolicy.Policy.Preferred)
-        v.addWidget(heading)
-
         def flexible_group(title):
             # Text can clip; palette items must remain vertically scrollable.
             group=W.QGroupBox(title)
@@ -104,15 +116,11 @@ class LevelPanel(W.QWidget):
             group.setSizePolicy(W.QSizePolicy.Policy.Ignored,
                                 W.QSizePolicy.Policy.Preferred)
             return group
-        instructions=qlabel('Click an object to select  ·  Delete removes it\n'
-                            'Ctrl + click paints the selected screen')
-        instructions.setWordWrap(True)
-        v.addWidget(instructions)
-
         g=flexible_group('Screens')
+        g.setMinimumHeight(185)
         h=W.QVBoxLayout(g)
         h.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
-        h.setContentsMargins(6,7,6,6)
+        h.setContentsMargins(3,7,3,6)
         h.setSpacing(2)
         # Preserve a numeric brush selection alongside the icon palette.
         self.screen_id=hex_spin()
@@ -128,27 +136,43 @@ class LevelPanel(W.QWidget):
         self.screen_only_present.toggled.connect(lambda _checked:self.refresh_screen_gallery())
         h.addWidget(self.screen_only_present)
         self.screen_gallery=ResponsiveBrushGrid()
-        self.screen_gallery.setMinimumHeight(225)
-        self.screen_gallery.setMaximumHeight(620)
+        self.screen_gallery.verticalScrollBar().setSingleStep(16)
+        self.screen_gallery.setMinimumHeight(105)
         self.screen_gallery.itemClicked.connect(
             lambda item:self.select_screen_brush(item.data(C.Qt.ItemDataRole.UserRole)))
+        self.screen_gallery.itemDoubleClicked.connect(self.open_gallery_screen)
         h.addWidget(self.screen_gallery,1)
         self.screen_gallery_hint=qlabel('All screens in this bank are shown by default')
         self.screen_gallery_hint.setWordWrap(True)
-        more=W.QPushButton('Open in Structures…')
-        more.clicked.connect(self.browse_screens)
-        more.setToolTip("Jump to the selected screen definition")
-        more.setMinimumWidth(0)
-        more.setSizePolicy(W.QSizePolicy.Policy.Ignored,
-                           W.QSizePolicy.Policy.Fixed)
-        h.addWidget(more)
+        zoom_row=W.QHBoxLayout()
+        zoom_row.setContentsMargins(0,0,0,0)
+        zoom_row.setSpacing(5)
+        zoom_row.addStretch(1)
+        zoom_in=W.QToolButton()
+        zoom_in.setText('+')
+        zoom_in.setToolTip('Zoom in screen thumbnails')
+        zoom_in.clicked.connect(lambda:self.adjust_screen_zoom(1))
+        zoom_row.addWidget(zoom_in)
+        self.screen_zoom_label=qlabel(f'{self.screen_zoom}%')
+        self.screen_zoom_label.setAlignment(C.Qt.AlignmentFlag.AlignCenter)
+        self.screen_zoom_label.setMinimumWidth(48)
+        zoom_row.addWidget(self.screen_zoom_label)
+        zoom_out=W.QToolButton()
+        zoom_out.setText('−')
+        zoom_out.setToolTip('Zoom out screen thumbnails')
+        zoom_out.clicked.connect(lambda:self.adjust_screen_zoom(-1))
+        zoom_row.addWidget(zoom_out)
+        zoom_row.addStretch(1)
+        h.addLayout(zoom_row)
+        self._apply_screen_zoom_metrics()
         self.screen_id.valueChanged.connect(lambda _=None:self._update_screen_hint())
         self._screen_icons={}
         self._screen_icon_versions={}
         self._screen_icons_key=None
         self._gallery_counts=None
         self._gallery_counts_key=None
-        v.addWidget(g)
+        sidebar.addWidget(g)
+        self.screens_group=g
 
         g=flexible_group('Enemies')
         h=W.QVBoxLayout(g)
@@ -169,7 +193,7 @@ class LevelPanel(W.QWidget):
         h.addWidget(self.enemy_grid)
         v.addWidget(g)
 
-        g=flexible_group('Eggs')
+        g=flexible_group('Egg content')
         h=W.QVBoxLayout(g)
         h.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
         h.setContentsMargins(6,7,6,6)
@@ -218,18 +242,19 @@ class LevelPanel(W.QWidget):
         h.addWidget(self.boss_grid)
         v.addWidget(g)
 
-        self.tool_label=section_label('Click to select · drag enemies/events · Ctrl+click paints screens')
-        self.tool_label.setMinimumWidth(0)
-        self.tool_label.setSizePolicy(W.QSizePolicy.Policy.Ignored,
-                                      W.QSizePolicy.Policy.Preferred)
-        v.addWidget(separator())
-        v.addWidget(self.tool_label)
         v.addStretch(1)
         palettes_scroll.setWidget(palettes)
         self.palettes_scroll=palettes_scroll
         self.palettes_content=palettes
         self.level_split=split
-        split.addWidget(palettes_scroll)
+        sidebar.addWidget(palettes_scroll)
+        sidebar.setStretchFactor(0,5)
+        sidebar.setStretchFactor(1,4)
+        sidebar.setSizes([self._screens_height_percent*5,
+                          (100-self._screens_height_percent)*5])
+        sidebar.splitterMoved.connect(self._remember_screen_split)
+        self.sidebar_split=sidebar
+        split.addWidget(sidebar)
         self.canvas=PixelView()
         self.canvas.clicked.connect(self.click_canvas)
         self.canvas.double_clicked.connect(self.open_screen_on_double_click)
@@ -249,7 +274,7 @@ class LevelPanel(W.QWidget):
         inspector.setMaximumWidth(460)
         iv=W.QVBoxLayout(inspector)
         iv.addWidget(section_label('Selected to draw'))
-        self.selected_screen_name=qlabel('Choose a brush from the left panel')
+        self.selected_screen_name=qlabel('None selected')
         self.selected_screen_name.setWordWrap(True)
         iv.addWidget(self.selected_screen_name)
         self.selected_screen_preview=ArtworkPreview(integer_scale=True)
@@ -259,7 +284,7 @@ class LevelPanel(W.QWidget):
         iv.addWidget(section_label('Selection / ROM record'))
         self.info=W.QPlainTextEdit()
         self.info.setReadOnly(True)
-        self.info.setPlaceholderText('Click a marker to inspect or modify its record.')
+        self.info.setPlaceholderText('None selected')
         self.info.setFont(G.QFont('DejaVu Sans Mono',9))
         iv.addWidget(self.info,2)
         fields=W.QGroupBox('Edit selected placement')
@@ -271,7 +296,8 @@ class LevelPanel(W.QWidget):
         self.edit_param=hex_spin()
         form.addRow('World X',self.edit_x)
         form.addRow('Atlas Y',self.edit_y)
-        form.addRow('Type/contents',self.edit_type)
+        self.type_label=W.QLabel('Type / contents')
+        form.addRow(self.type_label,self.edit_type)
         form.addRow('Trigger X',self.edit_trigger)
         form.addRow('Event byte 7',self.edit_param)
         iv.addWidget(fields)
@@ -284,6 +310,17 @@ class LevelPanel(W.QWidget):
         self.delete_shortcut=G.QShortcut(G.QKeySequence(C.Qt.Key.Key_Delete),self)
         self.delete_shortcut.setContext(C.Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.delete_shortcut.activated.connect(self.delete_keyboard_selection)
+        self.escape_shortcut=G.QShortcut(G.QKeySequence(C.Qt.Key.Key_Escape),self)
+        self.escape_shortcut.setContext(C.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.escape_shortcut.activated.connect(self.clear_brush)
+        self._record_fields=(self.edit_x,self.edit_y,self.edit_type,
+                             self.edit_trigger,self.edit_param)
+        self._record_inputs=tuple(field.findChild(W.QLineEdit)
+                                  for field in self._record_fields)
+        for field,editor in zip(self._record_fields,self._record_inputs):
+            field.installEventFilter(self)
+            if editor is not None:
+                editor.installEventFilter(self)
         iv.addStretch(1)
         split.addWidget(inspector)
         split.setChildrenCollapsible(False)
@@ -298,10 +335,11 @@ class LevelPanel(W.QWidget):
         grid.clear()
         rom=self.host.document.build_rom()
         for ident in ids:
-            category=('enemy' if kind in ('Enemy','Boss') or (kind=='Egg' and ident in (6,7))
+            category=('boss' if kind=='Boss' else
+                      'enemy' if kind=='Enemy' or (kind=='Egg' and ident in (6,7))
                       else 'egg' if kind=='Egg' else 'event')
             actual=ident-6 if kind=='Egg' and ident in (6,7) else ident
-            pair=self._sprite(rom,category,actual) if ident is not None else None
+            pair=self._sprite(rom,category,actual,palette_icon=True) if ident is not None else None
             sprite=pair[0] if pair else None
             border={'Enemy':'#B780EE','Boss':'#E89BDF',
                     'Egg':'#F2747C','Event':'#7AD1CF'}[kind]
@@ -347,17 +385,22 @@ class LevelPanel(W.QWidget):
             try:
                 bank=bank_for_level(self.level)
                 world='warp' if self.level>=0x15 else str(self.level//3+1)
-                return ((pil_pixmap(self.host.renderer().render(bank,'Screen',
-                         self.screen_id.value(),world)),None),'#E6E6E6')
+                ident=self.screen_id.value()
+                pic=self.host.renderer().render(bank,'Screen',ident,world)
+                cells=void_metatile_cells(self.host.index(),bank,'Screen',ident)
+                return ((pil_pixmap(mark_void_tiles(pic,cells)),None),'#E6E6E6')
             except (ValueError,IndexError):return None,'#E6E6E6'
         if self.tool in ('Enemy','Boss','Egg','Event'):
             typ={'Enemy':self.enemy_box,'Boss':self.boss_box,
                  'Egg':self.egg_box,'Event':self.event_box}[self.tool].currentData()
             if typ is None:return None,'#EF6D70'
-            kind=('enemy' if self.tool in ('Enemy','Boss') or (self.tool=='Egg' and typ in (6,7))
+            kind=('boss' if self.tool=='Boss' else
+                  'enemy' if self.tool=='Enemy' or (self.tool=='Egg' and typ in (6,7))
                   else 'egg' if self.tool=='Egg' else 'event')
             idx=(typ-6 if self.tool=='Egg' and typ in (6,7) else typ)
-            pair=self._sprite(self.host.document.build_rom(),kind,idx)
+            pair=(self._sprite(self.host.document.build_rom(),kind,idx)
+                  if kind!='event' or (idx in LEVEL_ART_EVENTS and
+                                       self.appearance_enabled('event_sprites')) else None)
             return pair,{'Enemy':'#FF56CB','Boss':'#FF56CB',
                          'Egg':'#EF6D70','Event':'#7AD1CF'}[self.tool]
         return None,'#F5ACEE'
@@ -382,7 +425,8 @@ class LevelPanel(W.QWidget):
         if self.ghost is not None:
             self.canvas.scene().removeItem(self.ghost)
             self.ghost=None
-        if not self.host.document or self.tool=='Select' or not 0<=y<672:
+        if (not self.host.document or self.tool=='Select' or not 0<=y<672
+                or not 0<=x<self.current_model.descriptors[self.level].guard_start*256):
             return
         if self.tool=='Screen' and not self._screen_control_held():
             return
@@ -397,7 +441,10 @@ class LevelPanel(W.QWidget):
                 px,py=egg_sprite_top_left(snapx,snapy,ident,recipe)
                 it.setPos(px,py)
             elif recipe:
-                it.setPos(snapx-recipe['anchor_x'],snapy-recipe['anchor_y'])
+                if self.tool=='Event':
+                    it.setPos(*event_art_origin(snapx,snapy,self.event_box.currentData(),recipe))
+                else:
+                    it.setPos(snapx-recipe['anchor_x'],snapy-recipe['anchor_y'])
             else:
                 it.setPos(snapx,snapy)
             self.ghost=it
@@ -408,7 +455,9 @@ class LevelPanel(W.QWidget):
         self.ghost.setOpacity(.72)
         self.ghost.setZValue(1000)
         self.ghost.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
-        if self.tool=='Egg':
+        if self.tool=='Egg' and draw_egg_line(
+                len(getattr(self,'_terrain_eggs',{}).get(snapx,())),
+                self.appearance_enabled('aligned_egg_lines_only')):
             px=self.ghost.pos().x();py=self.ghost.pos().y()
             line=W.QGraphicsLineItem(snapx-px,0-py,snapx-px,672-py,self.ghost)
             line.setPen(G.QPen(G.QColor('#EF6D70'),1,C.Qt.PenStyle.DashLine))
@@ -418,12 +467,24 @@ class LevelPanel(W.QWidget):
             rect=W.QGraphicsRectItem(self.ghost.boundingRect(),self.ghost)
             rect.setPen(G.QPen(G.QColor(color),1.6))
             rect.setBrush(G.QBrush(C.Qt.BrushStyle.NoBrush))
+            if self.tool=='Event':
+                # Placement remains visible when artwork is offset from its record.
+                mx=snapx-self.ghost.pos().x()
+                my=snapy-self.ghost.pos().y()
+                if self.event_box.currentData() in PISTON_SPACING:
+                    offset=PISTON_SPACING[self.event_box.currentData()]
+                    sibling=W.QGraphicsPixmapItem(sprite,self.ghost)
+                    sibling.setPos(offset,0)
+                    sibling.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+                marker=W.QGraphicsRectItem(mx,my,16,16,self.ghost)
+                marker.setPen(G.QPen(G.QColor(color),1.6))
+                marker.setBrush(G.QBrush(G.QColor(10,35,35,100)))
 
     def open_screen_on_double_click(self,x,y,meta):
         if not self.host.document or not 0<=y<672 or x<0:return
         model=self.host.document.view(self.level)
         sec=int(x)//256;band=int(y)//224
-        if not 0<=sec<model.descriptors[self.level].sections+2:return
+        if not 0<=sec<model.descriptors[self.level].guard_start:return
         screen_id=model.section(model.descriptors[self.level],sec)[band]
         bank=bank_for_level(self.level)
         self.host.structures_panel.open_definition(bank,'Screen',screen_id)
@@ -433,6 +494,14 @@ class LevelPanel(W.QWidget):
         if isinstance(focus,(W.QLineEdit,W.QPlainTextEdit,W.QTextEdit,W.QAbstractSpinBox)):
             return
         self.delete_selected()
+
+    def clear_brush(self):
+        self.screen_brush_selected=False
+        for grid in (self.screen_gallery,self.enemy_grid,self.egg_grid,
+                     self.event_grid,self.boss_grid):
+            grid.clearSelection()
+        self.hide_ghost()
+        self.set_tool('Select')
 
     def set_tool(self,tool):
         self.tool=tool
@@ -444,8 +513,7 @@ class LevelPanel(W.QWidget):
             description='Click existing markers to inspect; click empty space to place'
         else:
             description='Drag enemies/events to move; click empty space to place'
-        self.tool_label.setText('Tool: '+tool+'  ·  '+description)
-        self.host.statusBar().showMessage(self.tool_label.text(),3500)
+        self.host.statusBar().showMessage('Tool: '+tool+'  ·  '+description,3500)
         if tool=='Select':
             for buttons in self.palette_buttons.values():
                 for btn in buttons:btn.setChecked(False)
@@ -469,7 +537,7 @@ class LevelPanel(W.QWidget):
         """Reflect the active brush (not the last selected screen) in the inspector."""
         preview=self.selected_screen_preview
         if not self.host.document or self.tool=='Select':
-            self.selected_screen_name.setText('Choose something to draw')
+            self.selected_screen_name.setText('None selected')
             preview.set_artwork(None)
             preview.set_interactive(False)
             preview.setToolTip('')
@@ -488,7 +556,8 @@ class LevelPanel(W.QWidget):
             try:
                 world='warp' if self.level>=0x15 else str(self.level//3+1)
                 image=self.host.renderer().render(bank,'Screen',ident,world)
-                preview.set_artwork(pil_pixmap(image))
+                cells=void_metatile_cells(self.host.index(),bank,'Screen',ident)
+                preview.set_artwork(pil_pixmap(mark_void_tiles(image,cells)))
             except (ValueError,IndexError):
                 preview.set_artwork(None)
             return
@@ -500,7 +569,7 @@ class LevelPanel(W.QWidget):
         elif self.tool=='Boss':
             name=f'Boss ${ident:02X} · Experimental' if ident is not None else 'Boss'
         elif self.tool=='Egg':
-            name='Egg · Empty' if ident is None else f'Egg ${ident:02X} · {EGG_TYPES.get(ident, "Unknown")}'
+            name='Egg content · Empty' if ident is None else f'Egg content ${ident:02X} · {EGG_TYPES.get(ident, "Unknown")}'
         else:
             name=(f'Event ${ident:02X} · {EVENT_TYPES.get(ident, "Unknown").capitalize()}'
                   if ident is not None else 'Event')
@@ -511,7 +580,8 @@ class LevelPanel(W.QWidget):
             preview.set_artwork(None)
             preview.setText('Empty egg')
             return
-        kind=('enemy' if self.tool in ('Enemy','Boss') or
+        kind=('boss' if self.tool=='Boss' else
+              'enemy' if self.tool=='Enemy' or
               (self.tool=='Egg' and ident in (6,7)) else
               'egg' if self.tool=='Egg' else 'event')
         sprite_id=ident-6 if self.tool=='Egg' and ident in (6,7) else ident
@@ -557,11 +627,15 @@ class LevelPanel(W.QWidget):
         gallery.blockSignals(True)
         if rebuild:gallery.clear()
         for i,ident in enumerate(ids):
-            version=renderer.image_version(bank,'Screen',ident)
+            # Zoom changes must invalidate icons even without a ROM definition edit.
+            version=(renderer.image_version(bank,'Screen',ident),self.screen_zoom)
             if ident not in self._screen_icons or self._screen_icon_versions.get(ident)!=version:
                 try:
                     image=renderer.render(bank,'Screen',ident,world)
-                    self._screen_icons[ident]=G.QIcon(pil_pixmap(thumbnail_letterbox(image,56,58)))
+                    iw,ih=scaled_size(56,58,self.screen_zoom)
+                    self._screen_icons[ident]=G.QIcon(pil_pixmap(void_thumbnail(
+                        image,void_metatile_cells(idx,bank,'Screen',ident),iw,ih,
+                        fractional=self.screen_zoom!=100)))
                 except (IndexError,ValueError):
                     self._screen_icons[ident]=G.QIcon()
                 self._screen_icon_versions[ident]=version
@@ -623,6 +697,59 @@ class LevelPanel(W.QWidget):
             f'{len(counts)} unique screens in this level')
         self._update_screen_hint()
 
+    def open_gallery_screen(self,item):
+        """Double-click a screen thumbnail to inspect its shared definition."""
+        if not self.host.document:return
+        ident=item.data(C.Qt.ItemDataRole.UserRole)
+        if ident is not None:
+            self.host.structures_panel.open_definition(bank_for_level(self.level),'Screen',ident)
+
+    def _apply_screen_zoom_metrics(self):
+        iw,ih=scaled_size(56,58,self.screen_zoom)
+        cw,ch=thumbnail_cell_size(iw,ih)
+        self.screen_gallery.set_thumbnail_metrics(iw,ih,cw,ch)
+
+    def adjust_screen_zoom(self,direction):
+        zoom=step_gallery_zoom(self.screen_zoom,direction)
+        if zoom==self.screen_zoom:return
+        self.screen_zoom=zoom
+        self.screen_zoom_label.setText(f'{zoom}%')
+        self._apply_screen_zoom_metrics()
+        self._screen_icons.clear()
+        self._screen_icon_versions.clear()
+        settings=getattr(self.host,'settings',None)
+        if settings:settings.setValue('levels/screens_zoom',zoom)
+        if self.host.document:self.refresh_screen_gallery()
+
+    def _remember_screen_split(self,_pos,_handle):
+        heights=self.sidebar_split.sizes()
+        total=sum(heights)
+        if total<=0:return
+        fraction=max(20,min(80,round(100*heights[0]/total)))
+        self._screens_height_percent=fraction
+        settings=getattr(self.host,'settings',None)
+        if settings:settings.setValue('levels/screens_height_percent',fraction)
+
+    def appearance_enabled(self,key):
+        return getattr(self.host,'appearance',APPEARANCE_DEFAULTS).get(
+            key,APPEARANCE_DEFAULTS[key])
+
+    def apply_appearance(self,key):
+        if not self.host.document:
+            return
+        # Display-only preferences should not deselect the inspected record.
+        current=((self.selected.category,self.selected.ordinal)
+                 if self.selected is not None else None)
+        if key=='screen_grid':
+            self.render()
+        elif key in ('event_sprites','aligned_egg_lines_only','event_trigger_lines'):
+            self.refresh_object_markers()
+            if key=='event_sprites':self._update_brush_hover()
+        if current is not None:
+            rec=next((r for r in self.records
+                      if (r.category,r.ordinal)==current),None)
+            if rec is not None:self.select_record(rec)
+
     def select_screen_brush(self,ident):
         if ident is None:return
         self.screen_brush_selected=True
@@ -635,6 +762,7 @@ class LevelPanel(W.QWidget):
         self.level=i
         self.selected=None
         self.render()
+        self.select_record(None)
 
     def change_zoom(self,i):
         self.zoom_index=i
@@ -649,8 +777,8 @@ class LevelPanel(W.QWidget):
         item.setToolTip(record.name)
         return item
 
-    def _sprite(self,rom,category,ident):
-        try:return self.host.sprites.sprite(rom,category,ident)
+    def _sprite(self,rom,category,ident,*,palette_icon=False):
+        try:return self.host.sprites.sprite(rom,category,ident,palette_icon=palette_icon)
         except Exception:return None
 
     def render(self):
@@ -672,13 +800,16 @@ class LevelPanel(W.QWidget):
         self.ghost=None
         self._screen_scene_items={}
         self._screen_scene_ids={}
-        width=desc.records*256
+        width=desc.guard_start*256
         renderer=self.host.renderer()
         world='warp' if self.level>=0x15 else str(self.level//3+1)
-        for section in range(desc.records):
+        void_cells_by_id={}
+        for section in range(desc.guard_start):
             for band,sid in enumerate(model.section(desc,section)):
                 artwork=renderer.render(bank,'Screen',sid,world)
-                item=scene.addPixmap(pil_pixmap(artwork))
+                if sid not in void_cells_by_id:
+                    void_cells_by_id[sid]=void_metatile_cells(idx,bank,'Screen',sid)
+                item=scene.addPixmap(pil_pixmap(mark_void_tiles(artwork,void_cells_by_id[sid])))
                 item.setPos(section*256,band*224)
                 item.setZValue(0)
                 self._screen_scene_items[section,band]=item
@@ -686,27 +817,19 @@ class LevelPanel(W.QWidget):
         scene.setSceneRect(0,0,width,672)
         pen_grid=G.QPen(G.QColor(248,248,248,50),0)
         pen_grid.setCosmetic(True)
-        if self.show_grid.isChecked():
+        if self.appearance_enabled('screen_grid'):
             for x in range(0,width+1,256):
                 line=scene.addLine(x,0,x,672,pen_grid)
                 line.setZValue(1)
             for y in (224,448):
                 line=scene.addLine(0,y,width,y,pen_grid)
                 line.setZValue(1)
-        end_x=desc.end_section*256
-        end_line=G.QPen(G.QColor('#8AD8A2'),2,C.Qt.PenStyle.DashLine)
-        i=scene.addLine(end_x,0,end_x,672,end_line);i.setZValue(10)
-        scene_text(scene,end_x+6,5,'End',color='#9CE7AE',z=10)
-        guard_x=desc.guard_start*256
-        guard_pen=G.QPen(G.QColor('#E2AA60'),2,C.Qt.PenStyle.DashLine)
-        i=scene.addLine(guard_x,0,guard_x,672,guard_pen);i.setZValue(12)
-        scene_text(scene,guard_x+4,24,'Guard',color='#E2AA60',z=12)
         self.record_items=[]
         self._overlay_items=[]
         self._refresh_overlay_items(model)
         self.canvas.set_zoom(self.zoom_values[self.zoom_index])
         self.stage_hint.setText(f'{LEVELS[self.level][0]} · bank ${bank:02X} · '
-                                f'{desc.sections} sections + end + guard')
+                                f'{desc.guard_start} scenery columns')
         self.host.refresh_status()
         if self.hover_pos is not None:self.move_ghost(*self.hover_pos)
 
@@ -720,6 +843,7 @@ class LevelPanel(W.QWidget):
         self._overlay_items=[]
         self.select_record(None)
         self.record_items=[]
+        self._terrain_eggs=egg_tiles_for_level(model) if self.level<0x15 else {}
         if not self.show_objects.isChecked():
             self.records=[]
             return
@@ -747,7 +871,8 @@ class LevelPanel(W.QWidget):
         sid=model.section(model.descriptors[self.level],section)[band]
         world='warp' if self.level>=0x15 else str(self.level//3+1)
         artwork=self.host.renderer().render(model.bank,'Screen',sid,world)
-        item.setPixmap(pil_pixmap(artwork))
+        cells=void_metatile_cells(self.host.index(),model.bank,'Screen',sid)
+        item.setPixmap(pil_pixmap(mark_void_tiles(artwork,cells)))
         old_sid=self._screen_scene_ids.get((section,band))
         self._screen_scene_ids[section,band]=sid
         self.current_model=model
@@ -758,29 +883,30 @@ class LevelPanel(W.QWidget):
 
     def _draw_overlays(self,scene,records,model):
         rom=self.host.document.build_rom()
-        brush_event=G.QColor('#7AD1CF')
+        brush_event=G.QColor(EVENT_BORDER_COLOUR)
         brush_enemy=G.QColor('#EFD18B')
         red=G.QColor('#EF6D70')
-        assigned_eggs={rec.x for rec in records if rec.category=='Egg'}
-        terrain_eggs=egg_tiles_for_level(model) if self.level<0x15 else {}
-        # Contents assignments do not create terrain egg tiles.
-        for ex,spots in terrain_eggs.items():
-            if ex not in assigned_eggs:
-                for _,ey in spots:
-                    self._draw_egg_guide(scene,ex,ey,None,None,red,rom)
+        terrain_eggs=self._terrain_eggs
         for rec in records:
             x=rec.x;y=rec.y
             if rec.category=='Egg':
                 # Egg contents are indexed by X; every egg tile on that column matches.
                 spots=terrain_eggs.get(x,[])
+                show_line=draw_egg_line(
+                    len(spots),self.appearance_enabled('aligned_egg_lines_only'))
                 if spots:
-                    for _,ey in spots:
-                        self._draw_egg_guide(scene,x,ey,rec.type_id,rec,red,rom)
+                    for i,(_,ey) in enumerate(spots):
+                        self._draw_egg_guide(scene,x,ey,rec.type_id,rec,red,rom,
+                                             draw_line=show_line and i==0)
                 else:
-                    self._draw_egg_guide(scene,x,None,rec.type_id,rec,red,rom)
+                    self._draw_egg_guide(scene,x,None,rec.type_id,rec,red,rom,
+                                         draw_line=show_line)
             elif rec.category=='Enemy':
                 if y is None:continue
-                s=self._sprite(rom,'enemy',rec.type_id)
+                # Boss coordinates do not directly determine their visible sprite location.
+                # Keep the editable ROM placement marker, not boss artwork.
+                s=(self._sprite(rom,'enemy',rec.type_id)
+                   if rec.type_id not in BOSS_IDS else None)
                 color=G.QColor('#FF56CB' if self.selected is not None and
                     self.selected.category==rec.category and self.selected.ordinal==rec.ordinal
                     else '#A776DD')
@@ -802,30 +928,64 @@ class LevelPanel(W.QWidget):
                     self._attach(it,rec)
             elif rec.category=='Event':
                 if y is None:continue
-                if rec.trigger_x is not None and rec.trigger_x!=x:
+                if (self.appearance_enabled('event_trigger_lines') and
+                        rec.trigger_x is not None and rec.trigger_x!=x):
                     pen=G.QPen(G.QColor(122,209,207,135),1,C.Qt.PenStyle.DotLine)
                     it=scene.addLine(rec.trigger_x,y+8,x,y+8,pen)
                     it.setZValue(8)
                     self._attach(it,rec)
-                s=self._sprite(rom,'event',rec.type_id)
+                s=(self._sprite(rom,'event',rec.type_id)
+                   if self.appearance_enabled('event_sprites') and
+                      rec.type_id in LEVEL_ART_EVENTS else None)
+                event_colour=G.QColor(EVENT_SELECTED_COLOUR if self.selected is not None and
+                    self.selected.category==rec.category and self.selected.ordinal==rec.ordinal
+                    else EVENT_BORDER_COLOUR)
                 if s:
                     pix,recipe=s
-                    img=scene.addPixmap(pix)
-                    img.setPos(x-recipe['anchor_x'],y-recipe['anchor_y'])
-                    img.setZValue(14)
-                    self._attach(img,rec)
-                box=scene.addRect(x,y,16,16,G.QPen(brush_event,1.5),
-                     G.QBrush(G.QColor(10,35,35,45 if s else 180)))
+                    positions=event_art_positions(x,y,rec.type_id,recipe)
+                    for left,top in positions:
+                        img=scene.addPixmap(pix)
+                        img.setPos(left,top)
+                        img.setZValue(14)
+                        self._attach(img,rec)
+                        if rec.type_id in PISTON_SPACING:
+                            # Separate hit targets; don't block terrain between pistons.
+                            bounds=(min(x,left),min(y,top),
+                                    max(x+16,left+pix.width()),
+                                    max(y+16,top+pix.height())) if (left,top)==positions[0] else (
+                                        left,top,left+pix.width(),top+pix.height())
+                        else:
+                            bounds=event_art_bounds(x,y,rec.type_id,recipe,
+                                                    (pix.width(),pix.height()))
+                        bx,by,br,bb=bounds
+                        border=scene.addRect(bx,by,br-bx,bb-by,
+                                  G.QPen(event_colour,1.25),
+                                  G.QBrush(C.Qt.BrushStyle.NoBrush))
+                        border.setZValue(16)
+                        border.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+                        border.setData(1,('record',rec.category,rec.ordinal))
+                    if rec.type_id in PISTON_SPACING:
+                        # Connect the two artwork regions, without a broad
+                        # rectangular click target spanning empty level space.
+                        a,b=positions
+                        line=scene.addLine(a[0]+pix.width()/2,a[1]+pix.height()/2,
+                              b[0]+pix.width()/2,b[1]+pix.height()/2,
+                              G.QPen(event_colour,1,C.Qt.PenStyle.DashLine))
+                        line.setZValue(13)
+                        line.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+                        line.setData(1,('record',rec.category,rec.ordinal))
+                box=scene.addRect(x,y,16,16,G.QPen(event_colour,1.5),
+                     G.QBrush(G.QColor(10,35,35,65 if s else 180)))
                 box.setZValue(15)
                 self._attach(box,rec)
                 it=scene_text(scene,x+.5,y+1,f'{rec.type_id:02X}',color='#9EE7E5',size=8)
                 self._attach(it,rec)
-            elif rec.category=='Warp entrance':
-                pen=G.QPen(G.QColor('#ED88E2'),2,C.Qt.PenStyle.DashLine)
-                box=scene.addRect(x,y,32,16,pen,G.QBrush(G.QColor(190,70,190,45)))
+            elif rec.category=='Void entrance':
+                # The screen pixmaps already mark each $19 cell. Keep an
+                # invisible hit target so entrances can still be inspected.
+                box=scene.addRect(x,y,32,16,G.QPen(C.Qt.PenStyle.NoPen),
+                                  G.QBrush(G.QColor(0,0,0,1)))
                 box.setZValue(20);self._attach(box,rec)
-                t=scene_text(scene,x+1,y-13,'Void',color='#F5ACEE',size=8)
-                self._attach(t,rec)
             elif rec.category=='Warp exit':
                 pen=G.QPen(G.QColor('#BDB1F5'),2)
                 l=scene.addLine(x,0,x,672,pen)
@@ -836,29 +996,39 @@ class LevelPanel(W.QWidget):
                 s=self._sprite(rom,'fox',None)
                 if s:
                     pix,recipe=s
+                    left=x-recipe['anchor_x'];top=y-recipe['anchor_y']
                     it=scene.addPixmap(pix)
-                    it.setPos(x-recipe['anchor_x'],y-recipe['anchor_y'])
+                    it.setPos(left,top)
                     it.setZValue(13)
                     self._attach(it,rec)
-                pen=G.QPen(G.QColor('#95E6A1'),2)
-                item=scene.addPolygon(G.QPolygonF([C.QPointF(x,y),C.QPointF(x+16,y+8),C.QPointF(x,y+16)]),
-                                pen,G.QBrush(G.QColor(29,73,38,150)))
-                item.setZValue(25);self._attach(item,rec)
-                t=scene_text(scene,x+3,y+1,'F',color='#B9FFBF',size=9)
-                self._attach(t,rec)
+                    width,height=pix.width(),pix.height()
+                else:
+                    # Keep a selectable outline even if no sprite recipe is available.
+                    left,top=x,y
+                    width,height=16,16
+                selected=(self.selected is not None and self.selected.category=='Fox spawn')
+                outline=scene.addRect(left,top,width,height,
+                    G.QPen(G.QColor(FOX_SELECTED_COLOUR if selected else FOX_BORDER_COLOUR),
+                           2.5 if selected else 2.0),
+                    G.QBrush(C.Qt.BrushStyle.NoBrush))
+                outline.setZValue(25)
+                self._attach(outline,rec)
 
-    def _draw_egg_guide(self,scene,x,y,egg_id,rec,red,rom):
-        line=scene.addLine(x,0,x,672,G.QPen(red,1,C.Qt.PenStyle.DashLine))
-        line.setZValue(7)
-        if rec:self._attach(line,rec)
+    def _draw_egg_guide(self,scene,x,y,egg_id,rec,red,rom,*,draw_line=True):
+        if egg_id is None:
+            return
+        if draw_line:
+            line=scene.addLine(x,0,x,672,G.QPen(red,1,C.Qt.PenStyle.DashLine))
+            line.setZValue(7)
+            if rec:self._attach(line,rec)
         if y is None:
             if rec:
                 t=scene_text(scene,x+3,9,f'Egg {egg_id:X} (Y?)',color='#FF9D9F',size=8)
                 self._attach(t,rec)
             return
-        if egg_id is None:
-            t=scene_text(scene,x+2,y-12,'Empty',color='#FF9D9F',size=8)
-            return
+        egg_selected=(self.selected is not None and self.selected.category=='Egg'
+                      and self.selected.ordinal==rec.ordinal)
+        egg_outline=G.QColor(EVENT_SELECTED_COLOUR if egg_selected else '#EF6D70')
         s=self._sprite(rom,'enemy',egg_id-6) if egg_id in (6,7) else self._sprite(rom,'egg',egg_id)
         if s:
             pix,recipe=s
@@ -867,10 +1037,13 @@ class LevelPanel(W.QWidget):
             im.setPos(px,py)
             im.setZValue(16)
             self._attach(im,rec)
-            outline=scene.addRect(px,py,pix.width(),pix.height(),G.QPen(red,1.5))
+            outline=scene.addRect(px,py,pix.width(),pix.height(),
+                                  G.QPen(egg_outline,2.5 if egg_selected else 1.5))
             outline.setZValue(17);self._attach(outline,rec)
         else:
-            rect=scene.addRect(x,y-16,16,16,G.QPen(red,1.5),G.QBrush(G.QColor(65,22,25,170)))
+            rect=scene.addRect(x,y-16,16,16,
+                 G.QPen(egg_outline,2.5 if egg_selected else 1.5),
+                 G.QBrush(G.QColor(65,22,25,170)))
             rect.setZValue(17);self._attach(rect,rec)
             t=scene_text(scene,x+1,y-15,f'{egg_id:02X}',color='#FFA4A5',size=8)
             self._attach(t,rec)
@@ -882,23 +1055,39 @@ class LevelPanel(W.QWidget):
                      if (r.category,r.ordinal)==(meta[1],meta[2])),None)
 
     def _may_drag_record(self,meta,x,y):
-        """Only allow a grab on an actual enemy/event, not a guide line.
+        """Allow enemy/event dragging and Fox band snapping, but not guide lines.
 
         Dragging must not conflict with Ctrl+painting or the existing egg and
         boss interactions. Trigger lines share the event's record tag, so do
         not treat a press anywhere on the line as a draggable object.
         """
         rec=self._drag_record_for_meta(meta)
-        if rec is None or rec.y is None or not movable_record(rec.category,rec.type_id,BOSS_IDS):
+        if rec is None or rec.y is None:
+            return False
+        if rec.category=='Fox spawn':
+            if not self.host.document:return False
+            sprite=self._sprite(self.host.document.build_rom(),'fox',None)
+            if sprite is None:
+                return rec.x <= x < rec.x+16 and rec.y <= y < rec.y+16
+            pix,recipe=sprite
+            left=rec.x-recipe['anchor_x'];top=rec.y-recipe['anchor_y']
+            return left-2<=x<left+pix.width()+2 and top-2<=y<top+pix.height()+2
+        if not movable_record(rec.category,rec.type_id,BOSS_IDS):
             return False
         if rec.x-2 <= x <= rec.x+18 and rec.y-2 <= y <= rec.y+18:
             return True
         # Sprite artwork can extend beyond the record anchor; trigger guides cannot be grabbed.
         if not self.host.document:return False
         category='enemy' if rec.category=='Enemy' else 'event'
+        if category=='event' and (rec.type_id not in LEVEL_ART_EVENTS or
+                                  not self.appearance_enabled('event_sprites')):
+            return False
         sprite=self._sprite(self.host.document.build_rom(),category,rec.type_id)
         if sprite is None:return False
         pix,recipe=sprite
+        if category=='event':
+            return any(left<=x<left+pix.width() and top<=y<top+pix.height()
+                       for left,top in event_art_positions(rec.x,rec.y,rec.type_id,recipe))
         left=rec.x-recipe['anchor_x']
         top=rec.y-recipe['anchor_y']
         return left<=x<left+pix.width() and top<=y<top+pix.height()
@@ -910,19 +1099,32 @@ class LevelPanel(W.QWidget):
         self.hide_ghost()
         scene=self.canvas.scene()
         old_items=[item for item in getattr(self,'_overlay_items',())
-                   if item.scene() is scene and item.data(0)==meta]
+                   if item.scene() is scene and (item.data(0)==meta or item.data(1)==meta)]
         for item in old_items:
             item.setOpacity(.25)
         rom=self.host.document.build_rom()
-        sprite=self._sprite(rom,'enemy' if rec.category=='Enemy' else 'event',rec.type_id)
+        kind=('fox' if rec.category=='Fox spawn' else
+              'enemy' if rec.category=='Enemy' else 'event')
+        sprite=(self._sprite(rom,kind,None if kind=='fox' else rec.type_id)
+                if kind!='event' or rec.type_id in LEVEL_ART_EVENTS else None)
         preview=[]
         if sprite:
             pix,recipe=sprite
-            art=scene.addPixmap(pix)
-            art.setZValue(1000)
-            art.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
-            preview.append((art,-recipe['anchor_x'],-recipe['anchor_y']))
-        border=scene.addRect(0,0,16,16,G.QPen(G.QColor('#F9B34C'),2.0),
+            offsets=(event_art_positions(0,0,rec.type_id,recipe)
+                     if kind=='event' else ((-recipe['anchor_x'],-recipe['anchor_y']),))
+            for dx,dy in offsets:
+                art=scene.addPixmap(pix)
+                art.setZValue(1000)
+                art.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+                preview.append((art,dx,dy))
+        if kind=='fox' and sprite:
+            pix,recipe=sprite
+            border_rect=(-recipe['anchor_x'],-recipe['anchor_y'],
+                         pix.width(),pix.height())
+        else:
+            border_rect=(0,0,16,16)
+        border_colour=FOX_SELECTED_COLOUR if kind=='fox' else '#F9B34C'
+        border=scene.addRect(*border_rect,G.QPen(G.QColor(border_colour),2.0),
                              G.QBrush(C.Qt.BrushStyle.NoBrush))
         border.setZValue(1001)
         border.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
@@ -938,8 +1140,13 @@ class LevelPanel(W.QWidget):
         rec=drag['record']
         model=self.current_model
         limit=model.descriptors[self.level].guard_start*256
-        point=drag_position(x,y,drag['offset'],limit)
-        if point is None:return
+        if rec.category=='Fox spawn':
+            band=snapped_spawn_band(self.level,y,drag['offset'][1])
+            if band is None:return
+            point=(rec.x,atlas_spawn_y(self.level,band))
+        else:
+            point=drag_position(x,y,drag['offset'],limit)
+            if point is None:return
         drag['position']=point
         for item,dx,dy in drag['preview']:
             item.setPos(point[0]+dx,point[1]+dy)
@@ -962,6 +1169,15 @@ class LevelPanel(W.QWidget):
         rec=drag['record']
         model=self.current_model
         limit=model.descriptors[self.level].guard_start*256
+        if rec.category=='Fox spawn':
+            band=snapped_spawn_band(self.level,y,drag['offset'][1])
+            self._cancel_object_drag()
+            if band is None or band==rec.type_id:return
+            try:
+                self.host.perform_edit('set_fox_spawn_band',self.level,band)
+            except EditError as exc:
+                W.QMessageBox.warning(self,'Cannot move Fox spawn',str(exc))
+            return
         point=drag_position(x,y,drag['offset'],limit)
         self._cancel_object_drag()
         if point is None or point==(rec.x,rec.y):return
@@ -982,6 +1198,7 @@ class LevelPanel(W.QWidget):
 
     def click_canvas(self,x,y,meta):
         if not self.host.document:return
+        if not 0<=x<self.current_model.descriptors[self.level].guard_start*256:return
         # Ctrl+painting takes precedence over object selection at overlapping positions.
         screen_paint=should_paint_screen(self.tool,self._screen_control_held())
         if not screen_paint and isinstance(meta,tuple) and meta[:1]==('record',):
@@ -1027,29 +1244,81 @@ class LevelPanel(W.QWidget):
         except (EditError,ValueError,IndexError) as exc:
             W.QMessageBox.warning(self,'Cannot apply paint operation',str(exc))
 
+    def eventFilter(self,watched,event):
+        if (event.type()==C.QEvent.Type.KeyPress
+                and event.key() in (C.Qt.Key.Key_Return,C.Qt.Key.Key_Enter)
+                and (watched in self._record_fields or watched in self._record_inputs)):
+            # Read the value being typed before applying the record edit.
+            for field in self._record_fields:
+                field.interpretText()
+            self.apply_record()
+            return True
+        return super().eventFilter(watched,event)
+
     def select_record(self,rec):
         self.selected=rec
         if rec is None:
-            self.info.setPlainText('Select a gameplay marker to inspect its ROM record.\n\n'
-                                   'Screen editing changes one selected section/band.\n'
-                                   'Structural edits are in the Structures tab.')
+            self.info.setPlainText('None selected')
         else:self.info.setPlainText(rec.details)
-        editable=rec is not None and rec.category in ('Enemy','Egg','Event','Warp exit')
+        editable=rec is not None and rec.category in ('Enemy','Egg','Event','Warp exit','Fox spawn')
         self.apply_button.setEnabled(editable)
-        self.delete_button.setEnabled(editable and rec.category!='Warp exit' if rec else False)
-        self.edit_x.setEnabled(editable)
+        self.delete_button.setEnabled(editable and rec.category not in ('Warp exit','Fox spawn') if rec else False)
+        self.edit_x.setEnabled(editable and rec.category!='Fox spawn' if rec else False)
         self.edit_y.setEnabled(editable and rec.category in ('Enemy','Event') if rec else False)
         self.edit_type.setEnabled(editable)
+        field_name={'Fox spawn':'Spawn Y band','Enemy':'Enemy type',
+                    'Egg':'Egg contents','Event':'Event type',
+                    'Warp exit':'Destination level'}
+        self.type_label.setText(field_name.get(rec.category,'Type / contents') if rec else 'Type / contents')
+        if rec is not None and rec.category=='Fox spawn':
+            self.edit_type.setRange(1,3)
+        else:
+            self.edit_type.setRange(0,0xFF)
         self.edit_trigger.setEnabled(editable and rec.category=='Event' if rec else False)
         self.edit_param.setEnabled(editable and rec.category=='Event' if rec else False)
-        # Selection changes only the outline, not the terrain pixmap.
+        # Recolour both the event's placement box and its combined artwork
+        # outline. The latter is tagged in data(1), since it must not capture
+        # clicks. Reapply *normal* pens to every non-selected event as well.
         for it in self.canvas.scene().items():
+            if not isinstance(it,W.QGraphicsRectItem):
+                continue
             data=it.data(0)
-            if isinstance(data,tuple) and data[:1]==('record',) and isinstance(it,W.QGraphicsRectItem):
-                if rec and data[1:]==(rec.category,rec.ordinal):
-                    it.setPen(G.QPen(G.QColor('#FF56CB'),2.5))
-                elif data[1]=='Enemy':
-                    it.setPen(G.QPen(G.QColor('#A776DD'),2))
+            outline_data=it.data(1)
+            is_art_border=(isinstance(outline_data,tuple) and
+                           outline_data[:1]==('record',) and
+                           outline_data[1]=='Event')
+            if is_art_border:
+                data=outline_data
+            if not isinstance(data,tuple) or data[:1]!=('record',):
+                continue
+            chosen=(rec is not None and data[1:]==(rec.category,rec.ordinal))
+            if data[1]=='Enemy':
+                it.setPen(G.QPen(G.QColor('#FF56CB' if chosen else '#A776DD'),
+                                 2.5 if chosen else 2.0))
+            elif data[1]=='Egg':
+                it.setPen(G.QPen(G.QColor(EVENT_SELECTED_COLOUR if chosen else '#EF6D70'),
+                                 2.5 if chosen else 1.5))
+            elif data[1]=='Event':
+                it.setPen(G.QPen(G.QColor(EVENT_SELECTED_COLOUR if chosen else EVENT_BORDER_COLOUR),
+                                 (2.0 if chosen else 1.25) if is_art_border
+                                 else (2.5 if chosen else 1.5)))
+        for it in self.canvas.scene().items():
+            if not isinstance(it,W.QGraphicsLineItem):
+                continue
+            data=it.data(1)
+            if not (isinstance(data,tuple) and len(data)==3
+                    and data[:2]==('record','Event')):
+                continue
+            chosen=(rec is not None and rec.category=='Event'
+                    and rec.ordinal==data[2])
+            it.setPen(G.QPen(G.QColor(EVENT_SELECTED_COLOUR if chosen
+                                     else EVENT_BORDER_COLOUR),
+                             1.5 if chosen else 1,C.Qt.PenStyle.DashLine))
+        for it in self.canvas.scene().items():
+            if isinstance(it,W.QGraphicsRectItem) and it.data(0)==('record','Fox spawn',0):
+                chosen=rec is not None and rec.category=='Fox spawn'
+                it.setPen(G.QPen(G.QColor(FOX_SELECTED_COLOUR if chosen else FOX_BORDER_COLOUR),
+                                 2.5 if chosen else 2.0))
         if rec:
             self.edit_x.setValue(rec.x)
             self.edit_y.setValue(rec.y or 0)
@@ -1060,6 +1329,12 @@ class LevelPanel(W.QWidget):
     def apply_record(self):
         if not self.selected:return
         rec=self.selected
+        if rec.category=='Fox spawn':
+            try:
+                self.host.perform_edit('set_fox_spawn_band',self.level,self.edit_type.value())
+            except EditError as exc:
+                W.QMessageBox.warning(self,'Cannot change Fox spawn',str(exc))
+            return
         kind={'Enemy':'enemy','Egg':'egg','Event':'event'}.get(rec.category)
         if rec.category=='Warp exit':
             try:

@@ -93,3 +93,18 @@ Alternatively, create a normal desktop shortcut whose **Target** contains the ab
 - **Windows window does not appear with `pythonw.exe`:** launch with `.venv\Scripts\python.exe pfoxedit.py` to see the error in Command Prompt.
 
 The application does **not** download or provide the game ROM.
+
+## Open a ROM directly
+
+To skip the initial file picker, pass the ROM filename as the first positional
+argument after `pfoxedit.py` (there is no `--rom` option):
+
+```sh
+.venv/bin/python pfoxedit.py "/path/to/Psycho Fox.sms"
+```
+
+On Windows, the equivalent is:
+
+```cmd
+.venv\Scripts\python.exe pfoxedit.py "C:\Games\Psycho Fox.sms"
+```

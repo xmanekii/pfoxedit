@@ -7,14 +7,19 @@ from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 from pfox.rom.editor_core import EditError
 from pfox.rom.structure import LEVELS
 from pfox.rom.structure_library import LAYERS, BANK_WORLDS, child_boxes
-from pfox.support.void_geometry import void_metatile_cells, void_thumbnail
+from pfox.support.void_geometry import (
+    void_metatile_cells, void_thumbnail, fitted_void_thumbnail, mark_void_tiles,
+)
 from pfox.gui.qt_graphics import pil_pixmap
 from pfox.support.brush_gallery_logic import palette_ids
 from pfox.support.preview_geometry import auto_fit_zoom
-from pfox.support.gallery_zoom import change_zoom as step_gallery_zoom, scaled_size, MIN_ZOOM, MAX_ZOOM
+from pfox.support.gallery_zoom import (
+    change_zoom as step_gallery_zoom, scaled_size, thumbnail_cell_size,
+    fitted_structure_icon_size, structure_thumbnail_cell_size, MIN_ZOOM, MAX_ZOOM,
+)
 from pfox.support.editor_interactions import wrap_page, subdivision_at
 from pfox.support.structure_history import StructureHistory
-from pfox.support.structure_view_preferences import StructureViewPreferences
+from pfox.support.structure_view_preferences import StructureViewPreferences, DEFAULT_VERTICAL_SPLIT_SIZES
 
 
 
@@ -39,9 +44,10 @@ class StructureEditor(W.QWidget):
         self._hover_item=None
         self._ctrl_in_preview=False
         # Zoom and geometry are type-wide; IDs and tilesheet choices are bank-local.
-        self._applied_definition_zoom=100
-        self._applied_child_zoom=100
+        self._applied_definition_zoom=None
+        self._applied_child_zoom=None
         self._build()
+        self.apply_shared_gallery_zooms()
 
     @property
     def definition_gallery_zoom(self):
@@ -109,9 +115,11 @@ class StructureEditor(W.QWidget):
         self.main_split=split
         lay.addWidget(split,1)
         gallery_wrap=W.QWidget()
+        self.gallery_wrap=gallery_wrap
         gallery_wrap.setMinimumWidth(230)
-        gallery_wrap.setMaximumWidth(430)
+        gallery_wrap.setMaximumWidth(850)  # Same resizable range as Levels.
         gl=W.QVBoxLayout(gallery_wrap)
+        gl.setContentsMargins(5,9,5,9)
         gl.addWidget(section_label('Definitions · Existing bank IDs'))
         findrow=W.QHBoxLayout()
         self.search=W.QLineEdit();self.search.setPlaceholderText('ID in hex · e.g. 19')
@@ -123,12 +131,13 @@ class StructureEditor(W.QWidget):
         self.only_unused.stateChanged.connect(self.reset_gallery)
         gl.addWidget(self.only_unused)
         self.gallery=DefinitionGallery()
+        self.gallery.setVerticalScrollMode(W.QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.gallery.verticalScrollBar().setSingleStep(13)
         self.gallery.setViewMode(W.QListView.ViewMode.IconMode)
         self.gallery.setResizeMode(W.QListView.ResizeMode.Adjust)
         self.gallery.setMovement(W.QListView.Movement.Static)
         self.gallery.setIconSize(C.QSize(76,68))
-        self.gallery.setGridSize(C.QSize(100,94))
-        self.gallery.setSpacing(3)
+        self.gallery.setGridSize(C.QSize(*thumbnail_cell_size(76,68)))
         self.gallery.itemClicked.connect(lambda item:self.id_spin.setValue(item.data(C.Qt.ItemDataRole.UserRole)))
         gl.addWidget(self.gallery,1)
         self.definition_zoom_label=self._gallery_zoom_row(gl,'definition')
@@ -152,6 +161,7 @@ class StructureEditor(W.QWidget):
         upper=W.QVBoxLayout(preview_area)
         upper.setContentsMargins(0,0,0,0)
         self.preview=PixelView()
+        self.preview.verticalScrollBar().setSingleStep(13)
         self.preview.setMinimumSize(230,104)
         self.preview.resized.connect(self._queue_preview_fit)
         self.preview.clicked.connect(self.preview_clicked)
@@ -170,8 +180,9 @@ class StructureEditor(W.QWidget):
         if self.kind!='VDP tile':
             tools=W.QGroupBox('Child structures · Paint brushes')
             form=W.QVBoxLayout(tools)
-            form.setContentsMargins(7,11,7,7)
-            form.setSpacing(4)
+            # Keep the child thumbnails close to the left edge, like Definitions.
+            form.setContentsMargins(3,9,3,4)
+            form.setSpacing(3)
             filters=W.QHBoxLayout()
             self.brush_filter=W.QLineEdit()
             self.brush_filter.setPlaceholderText('Filter hex IDs  ·  e.g. 1A')
@@ -183,6 +194,9 @@ class StructureEditor(W.QWidget):
             filters.addWidget(self.only_here)
             form.addLayout(filters)
             self.brush_gallery=ResponsiveBrushGrid()
+            self.brush_gallery.verticalScrollBar().setSingleStep(13)
+            # The parent group already provides a border; avoid an extra inset.
+            self.brush_gallery.setFrameShape(W.QFrame.Shape.NoFrame)
             self.brush_gallery.itemClicked.connect(
                 lambda item:self.choose_brush(item.data(C.Qt.ItemDataRole.UserRole)))
             form.addWidget(self.brush_gallery,1)
@@ -191,7 +205,7 @@ class StructureEditor(W.QWidget):
             self.editor_split.setChildrenCollapsible(False)
             self.editor_split.setStretchFactor(0,5)
             self.editor_split.setStretchFactor(1,4)
-            self.editor_split.setSizes([430,320])
+            self.editor_split.setSizes(list(DEFAULT_VERTICAL_SPLIT_SIZES))
             self._brush_thumb_cache_key=None
             self._brush_thumb_cache={}
         else:
@@ -208,6 +222,7 @@ class StructureEditor(W.QWidget):
         dl=W.QVBoxLayout(details)
         dl.addWidget(section_label('Raw definition & references'))
         self.raw_info=W.QPlainTextEdit()
+        self.raw_info.verticalScrollBar().setSingleStep(13)
         self.raw_info.setReadOnly(True)
         self.raw_info.setFont(G.QFont('DejaVu Sans Mono',9))
         self.raw_info.setMinimumHeight(115)
@@ -295,8 +310,14 @@ class StructureEditor(W.QWidget):
         if self._applied_definition_zoom!=definition:
             self._applied_definition_zoom=definition
             self.definition_zoom_label.setText(f'{definition}%')
-            self.gallery.set_zoom_metrics(*scaled_size(76,68,definition),
-                                          *scaled_size(100,94,definition))
+            box_w,box_h=scaled_size(76,68,definition)
+            iw,ih=fitted_structure_icon_size(self.kind,box_w,box_h,
+                                             fractional=definition!=100)
+            cw,ch=structure_thumbnail_cell_size(self.kind,iw,ih)
+            self.gallery.set_zoom_metrics(iw,ih,cw,ch)
+            # At 300%, one full thumbnail must still fit when the user
+            # drags the sidebar as narrow as possible.
+            self.gallery_wrap.setMinimumWidth(max(230,cw+20))
             if repopulate and self.host.document:
                 self.populate_gallery()
                 self.gallery.doItemsLayout()
@@ -304,8 +325,12 @@ class StructureEditor(W.QWidget):
         if self.brush_gallery is not None and self._applied_child_zoom!=child:
             self._applied_child_zoom=child
             self.child_zoom_label.setText(f'{child}%')
-            self.brush_gallery.set_thumbnail_metrics(*scaled_size(56,58,child),
-                                                      *scaled_size(78,88,child))
+            childkind=LAYERS[LAYERS.index(self.kind)+1]
+            box_w,box_h=scaled_size(56,58,child)
+            iw,ih=fitted_structure_icon_size(childkind,box_w,box_h,
+                                             fractional=child!=100)
+            self.brush_gallery.set_thumbnail_metrics(
+                iw,ih,*structure_thumbnail_cell_size(childkind,iw,ih))
             self._brush_thumb_cache.clear()
             if repopulate and self.host.document:
                 self.populate_brush_gallery()
@@ -373,9 +398,11 @@ class StructureEditor(W.QWidget):
         try:
             pic=self._renderer().render(self.bank,childkind,ident,world)
             voids=void_metatile_cells(self._index(),self.bank,childkind,ident)
-            iw,ih=scaled_size(56,58,self.child_gallery_zoom)
-            pix=pil_pixmap(void_thumbnail(pic,voids,iw,ih,fractional=self.child_gallery_zoom!=100))
-            if already:
+            box_w,box_h=scaled_size(56,58,self.child_gallery_zoom)
+            pix=pil_pixmap(fitted_void_thumbnail(
+                pic,voids,box_w,box_h,fractional=self.child_gallery_zoom!=100))
+            iw,ih=pix.width(),pix.height()
+            if already and iw>=16:
                 painter=G.QPainter(pix)
                 painter.setRenderHint(G.QPainter.RenderHint.Antialiasing,True)
                 painter.setPen(G.QPen(G.QColor('#211B13'),1))
@@ -430,6 +457,11 @@ class StructureEditor(W.QWidget):
             item.setToolTip(f'{childkind} ${ident:0{digits}X} · '
                             f'{already[ident]} placement(s) in this structure · '
                             f'{idx.count(self.bank,childkind,ident):,} in stored levels')
+            # A strip is too narrow for the usual gold "already used" dot.
+            # Highlight its ID instead, without covering the tiny artwork.
+            if childkind=='Strip':
+                item.setForeground(G.QBrush(G.QColor('#F0C266'))
+                                   if ident in already else G.QBrush())
             if item.isSelected() != (ident==self.brush):
                 item.setSelected(ident==self.brush)
         gallery.blockSignals(False)
@@ -498,8 +530,10 @@ class StructureEditor(W.QWidget):
                 try:
                     pic=renderer.render(self.bank,self.kind,ident,world)
                     purple=void_metatile_cells(idx,self.bank,self.kind,ident)
-                    iw,ih=scaled_size(76,68,self.definition_gallery_zoom)
-                    icon=G.QIcon(pil_pixmap(void_thumbnail(pic,purple,iw,ih,fractional=self.definition_gallery_zoom!=100)))
+                    box_w,box_h=scaled_size(76,68,self.definition_gallery_zoom)
+                    icon=G.QIcon(pil_pixmap(fitted_void_thumbnail(
+                        pic,purple,box_w,box_h,
+                        fractional=self.definition_gallery_zoom!=100)))
                 except (ValueError,IndexError):
                     icon=G.QIcon()
                 if item is None:
@@ -510,7 +544,12 @@ class StructureEditor(W.QWidget):
                 else:
                     item.setIcon(icon)
                 item.setData(C.Qt.ItemDataRole.UserRole+1,version)
-            item.setText(f'${ident:02X} ({idx.count(self.bank,self.kind,ident)})')
+            count=idx.count(self.bank,self.kind,ident)
+            # Narrow definitions should not have wide cells just to fit counts.
+            # The reference count remains available on hover.
+            item.setText(f'${ident:02X}' if self.kind in ('Halfscreen','Strip')
+                         else f'${ident:02X} ({count})')
+            item.setToolTip(f'{self.kind} ${ident:02X} · {count} total references')
             if item.isSelected()!=(ident==self.id):
                 item.setSelected(ident==self.id)
         gallery.blockSignals(False)
@@ -534,18 +573,10 @@ class StructureEditor(W.QWidget):
         except Exception as exc:
             self.raw_info.setPlainText('Cannot render: '+str(exc))
             return
-        p=scene.addPixmap(pil_pixmap(image))
+        cells=void_metatile_cells(idx,bank,kind,ident)
+        p=scene.addPixmap(pil_pixmap(mark_void_tiles(image,cells)))
         p.setZValue(0)
         scene.setSceneRect(0,0,image.width,image.height)
-        # Mark $19 metatile occurrences throughout the definition hierarchy.
-        for vx,vy in void_metatile_cells(idx,bank,kind,ident):
-            pen=G.QPen(G.QColor('#B76BFA'),2.0)
-            pen.setCosmetic(True)
-            void_rect=scene.addRect(vx+.2,vy+.2,15.6,15.6,pen,
-                 G.QBrush(C.Qt.BrushStyle.NoBrush))
-            void_rect.setZValue(15)
-            void_rect.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
-            void_rect.setToolTip('Void metatile $19 (entrance requires adjacent pair)')
         if kind!='VDP tile':
             boxes=child_boxes(kind)
             childkind=LAYERS[LAYERS.index(kind)+1]
@@ -765,7 +796,7 @@ class StructuresPanel(W.QWidget):
         self.host=host
         self.history=StructureHistory(max_depth=128)
         self._suppress_history=False
-        self.view_preferences={kind:StructureViewPreferences() for kind in LAYERS}
+        self.view_preferences={kind:StructureViewPreferences.for_kind(kind) for kind in LAYERS}
         self.tilesheet_worlds={bank:worlds[0] for bank,worlds in BANK_WORLDS.items()}
         lay=W.QVBoxLayout(self)
         lay.setContentsMargins(6,6,6,6)

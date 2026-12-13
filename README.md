@@ -2,7 +2,7 @@
 
 **pfoxedit** is a graphical level editor for **Psycho Fox** on the Sega Master System, using Python and PyQt6.
 
-It lets you edit stages and the game's shared terrain structures, place objects, adjust void-warp rules, and export an edited ROM or a full-resolution level image.
+It lets you edit stages and the game's shared terrain structures, place objects, adjust void destination rules, and export an edited ROM or a full-resolution level image.
 
 **Tutorial:** [manekii.net/psychofox](https://manekii.net/psychofox)
 
@@ -21,21 +21,23 @@ You will need:
 
 **See [INSTALL.md](INSTALL.md) for manual setup instructions for Arch Linux, Debian, and Windows**.
 
-Once the dependencies are installed, launch `pfoxedit.py` from the extracted source directory. A file picker opens if you do not specify a ROM. Alternatively, supply a file using `--rom`:
+Once the dependencies are installed, launch `pfoxedit.py` from the extracted source directory. A file picker opens if you do not specify a ROM. Alternatively, provide the ROM path as the first argument:
 
 ```sh
-python pfoxedit.py --rom "/path/to/Psycho Fox.sms"
+python pfoxedit.py "/path/to/Psycho Fox.sms"
 ```
 
 Use the virtual environment's Python executable instead of `python` if you haven't activated the environment (as shown in `INSTALL.md`).
 
 ## Features
 
-- **Level editing:** paint screens into stage layouts, place supported enemies and event objects, change egg contents, and edit existing warp exits.
+- **Level editing:** paint screens into stage layouts, place supported enemies and event objects, change egg contents, edit Fox's starting Y band, and edit existing warp exits.
 - **Structure editing:** browse and paint the shared Screens, Halfscreens, Quarterscreens, Strips, Metatiles and 8×8 tiles belonging to the game's three terrain banks. Editing a shared definition changes every occurrence of it in that bank.
 - **Navigation and previews:** structure history with Back/Forward, selectable tilesheets and ROM-derived pixel-art previews.
-- **Warp destination rules:** edit the global thresholds and destination offset.
-- **Export:** save edited ROMs or generate pixel-accurate PNG images of entire levels.
+- **Levels screen palette:** resize the Screens section by dragging its divider, zoom its thumbnails independently, or double-click a screen thumbnail to edit its definition in Structures. Screen palette size and zoom are remembered across launches. The starting thumbnail zoom is 160%; Structures definition thumbnails start at 140% (100% for Metatiles/VDP tiles), while the child palette defaults to 100% when displaying Metatiles or VDP tiles.
+- **Preferences → Appearance:** show/hide screen boundaries, event artwork and trigger lines, or display egg-content guide lines only for aligned eggs. These display options are saved and do not affect screenshot exports.
+- **Void destination rules:** edit the global thresholds and destination offset.
+- **Export:** save edited ROMs or generate pixel-accurate PNG images of entire levels. The optional `void` sprite recipe draws open voids only for exactly two adjacent `$19` metatiles, with a single purple outline around each valid pair; until populated, PNGs retain the terrain. Event piston pairs are rendered in both Levels and PNG exports at their known offsets.
 
 ### Main controls
 
@@ -47,9 +49,13 @@ Use the virtual environment's Python executable instead of `python` if you haven
 | Paint a selected child in Structures | **Ctrl+click** a subdivision |
 | Open a definition from a canvas | **Double-click** without Ctrl |
 | Move an existing enemy or event | **Drag** the object in Levels |
+| Change Fox spawn Y band | **Drag** Fox between the three bands, or edit **Spawn Y band** ($01–$03) in the record inspector |
 | Select or inspect | **Single-click** |
 | Navigate structure history | **Alt+Left** / **Alt+Right** |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Y** |
+| Clear selected drawing brush | **Escape** (Levels) |
+| Apply selected placement fields | **Enter** in a record field |
+| Open About and tutorial link | **F1** |
 | Pan the level view | **Right- or middle-button drag** |
 | Zoom the level view | **Ctrl+mouse wheel** |
 
@@ -57,7 +63,9 @@ Use the virtual environment's Python executable instead of `python` if you haven
 
 **Screens and structures.** Screen and substructure IDs are the game's original bank-local, 8-bit references. Structure changes are shared, not independent copies. The bank selector maps Bank 5 to worlds 1–2, Bank 6 to worlds 3, 4 and 6, and Bank 7 to worlds 5, 7 and warp layouts.
 
-**Eggs and voids.** Egg editing changes the contents assigned to an egg column. A hidden-void entrance is created from **two horizontally adjacent special metatiles `$19`** in Structures.
+**Egg content and voids.** Egg editing changes the contents assigned to an egg column. A void entrance is created from **two horizontally adjacent special metatiles `$19`** in Structures.
+
+**Fox spawn.** The initial horizontal position and within-band Y offset remain fixed by the original engine. Only the existing per-level Y-band selector ($01, $02 or $03) is edited; warp layouts retain their distinct near-top offset. No engine routines are modified.
 
 **Events and bosses.** Certain enemy/event placements have game-engine restrictions. **Boss placement is currently experimental**; bosses placed arbitrarily (i.e. not in their original location) generally break the game.
 

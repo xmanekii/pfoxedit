@@ -53,7 +53,7 @@ def test_warp_panel_is_compact_and_write_disabled_when_mapping_invalid():
     app_instance()
     panel=GameDataPanel(NoRomHost())
     try:
-        assert panel.findChildren(W.QGroupBox)[0].title()=='Warp thresholds'
+        assert panel.findChildren(W.QGroupBox)[0].title()=='Void thresholds'
         for box,value in zip(panel.threshold_boxes,(1,2,4,5,8,11,16)):
             box.setValue(value)
         assert panel.preview.text().count('\n')==7
