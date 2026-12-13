@@ -14,7 +14,7 @@ from pfox.rom.level_screenshot import compose_level_screenshot
 from pfox.support.appearance_preferences import APPEARANCE_DEFAULTS, APPEARANCE_LABELS
 
 APP_DIR=Path(__file__).resolve().parents[2]
-APP_VERSION='1.0.1'
+APP_VERSION='1.0.2'
 REPOSITORY_URL='https://github.com/xmanekii/pfoxedit/'
 TUTORIAL_URL='https://manekii.net/psychofox'
 
