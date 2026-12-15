@@ -74,13 +74,14 @@ def test_void_v_is_crisp_purple_with_black_pixel_outline():
     assert output.getpixel((2,8))!=VOID_PURPLE
 
 
-def test_void_pairs_require_exactly_two_horizontal_metatiles():
+def test_void_pairs_require_exactly_two_isolated_horizontal_metatiles():
     cells=((0,0),(16,0),(48,0),
            (0,16),(16,16),(32,16),
            (128,16),(144,16),
            (240,32),(256,32),
-           (80,48),(80,64))
-    assert valid_void_pairs(cells)==((0,0),(128,16),(240,32))
+           (80,48),(80,64),
+           (64,96),(80,96),(96,112))
+    assert valid_void_pairs(cells)==((128,16),(240,32))
     assert valid_void_pairs(())==()
 
 

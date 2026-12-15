@@ -11,6 +11,7 @@ from pfox.gui.qt_graphics import pil_pixmap
 from pfox.support.egg_render_geometry import egg_sprite_top_left
 from pfox.support.void_geometry import void_metatile_cells, mark_void_tiles, void_thumbnail
 from pfox.support.gui_geometry import snap_for_tool
+from pfox.support.boss_artwork import BOSS_MARKER_Y, boss_art_origin, snap_boss_marker
 from pfox.support.level_screen_gallery import present_screen_counts, screen_palette_ids
 from pfox.support.gallery_zoom import change_zoom as step_gallery_zoom, scaled_size, thumbnail_cell_size, MIN_ZOOM, MAX_ZOOM, DEFAULT_LEVEL_SCREEN_ZOOM
 from pfox.support.appearance_preferences import APPEARANCE_DEFAULTS, draw_egg_line
@@ -29,6 +30,7 @@ from pfox.gui.ui_widgets import hex_spin, qlabel, section_label, scene_text, pal
 EVENT_BORDER_COLOUR = '#7AD1CF'
 EVENT_SELECTED_COLOUR = '#FFE04D'
 FOX_BORDER_COLOUR = '#95E6A1'
+BOSS_GUIDE_COLOUR = '#E89BDF'
 FOX_SELECTED_COLOUR = '#FFAA35'
 
 class LevelPanel(W.QWidget):
@@ -62,7 +64,8 @@ class LevelPanel(W.QWidget):
         toolbar=W.QHBoxLayout()
         toolbar.addWidget(qlabel('Stage'))
         self.level_box=W.QComboBox()
-        self.level_box.addItems([name for name,_ in LEVELS])
+        self.level_box.addItems([f'[${index:02X}] {name.split(" [", 1)[0]}'
+                                 for name, index in LEVELS])
         self.level_box.setMinimumWidth(120)
         self.level_box.currentIndexChanged.connect(self.change_level)
         toolbar.addWidget(self.level_box)
@@ -255,13 +258,16 @@ class LevelPanel(W.QWidget):
         sidebar.splitterMoved.connect(self._remember_screen_split)
         self.sidebar_split=sidebar
         split.addWidget(sidebar)
-        self.canvas=PixelView()
+        self.canvas=PixelView(wheel_zoom=False)
         self.canvas.clicked.connect(self.click_canvas)
         self.canvas.double_clicked.connect(self.open_screen_on_double_click)
         self.canvas.hovered.connect(self.move_ghost)
         self.canvas.control_key_changed.connect(self._canvas_control_changed)
         self.canvas.pointer_left.connect(self.hide_ghost)
-        self.canvas.zoom_request.connect(self.adjust_zoom)
+        for key, direction in (('Ctrl++', 1), ('Ctrl+=', 1), ('Ctrl+-', -1)):
+            shortcut=G.QShortcut(G.QKeySequence(key), self)
+            shortcut.setContext(C.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(lambda step=direction:self.adjust_zoom(step))
         self.canvas.drag_predicate=self._may_drag_record
         self.canvas.drag_started.connect(self._start_object_drag)
         self.canvas.drag_moved.connect(self._move_object_drag)
@@ -390,18 +396,17 @@ class LevelPanel(W.QWidget):
                 cells=void_metatile_cells(self.host.index(),bank,'Screen',ident)
                 return ((pil_pixmap(mark_void_tiles(pic,cells)),None),'#E6E6E6')
             except (ValueError,IndexError):return None,'#E6E6E6'
-        if self.tool in ('Enemy','Boss','Egg','Event'):
-            typ={'Enemy':self.enemy_box,'Boss':self.boss_box,
+        if self.tool in ('Enemy','Egg','Event'):
+            typ={'Enemy':self.enemy_box,
                  'Egg':self.egg_box,'Event':self.event_box}[self.tool].currentData()
             if typ is None:return None,'#EF6D70'
-            kind=('boss' if self.tool=='Boss' else
-                  'enemy' if self.tool=='Enemy' or (self.tool=='Egg' and typ in (6,7))
+            kind=('enemy' if self.tool=='Enemy' or (self.tool=='Egg' and typ in (6,7))
                   else 'egg' if self.tool=='Egg' else 'event')
             idx=(typ-6 if self.tool=='Egg' and typ in (6,7) else typ)
             pair=(self._sprite(self.host.document.build_rom(),kind,idx)
                   if kind!='event' or (idx in LEVEL_ART_EVENTS and
                                        self.appearance_enabled('event_sprites')) else None)
-            return pair,{'Enemy':'#FF56CB','Boss':'#FF56CB',
+            return pair,{'Enemy':'#FF56CB',
                          'Egg':'#EF6D70','Event':'#7AD1CF'}[self.tool]
         return None,'#F5ACEE'
 
@@ -432,6 +437,9 @@ class LevelPanel(W.QWidget):
             return
         snapx,snapy=snap_for_tool(self.tool,x,y)
         scene=self.canvas.scene()
+        if self.tool=='Boss':
+            self._draw_boss_ghost(scene, x, y)
+            return
         sprite_info,color=self._ghost_image()
         if sprite_info is not None:
             sprite,recipe=sprite_info
@@ -463,7 +471,7 @@ class LevelPanel(W.QWidget):
             line.setPen(G.QPen(G.QColor('#EF6D70'),1,C.Qt.PenStyle.DashLine))
             line.setZValue(-1)
             line.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
-        if sprite_info is not None and self.tool in ('Enemy','Boss','Egg','Event'):
+        if sprite_info is not None and self.tool in ('Enemy','Egg','Event'):
             rect=W.QGraphicsRectItem(self.ghost.boundingRect(),self.ghost)
             rect.setPen(G.QPen(G.QColor(color),1.6))
             rect.setBrush(G.QBrush(C.Qt.BrushStyle.NoBrush))
@@ -627,8 +635,7 @@ class LevelPanel(W.QWidget):
         gallery.blockSignals(True)
         if rebuild:gallery.clear()
         for i,ident in enumerate(ids):
-            # Zoom changes must invalidate icons even without a ROM definition edit.
-            version=(renderer.image_version(bank,'Screen',ident),self.screen_zoom)
+            version=(key,renderer.image_version(bank,'Screen',ident),self.screen_zoom)
             if ident not in self._screen_icons or self._screen_icon_versions.get(ident)!=version:
                 try:
                     image=renderer.render(bank,'Screen',ident,world)
@@ -881,6 +888,54 @@ class LevelPanel(W.QWidget):
         self.host.refresh_status()
         if self.hover_pos is not None:self.move_ghost(*self.hover_pos)
 
+    def _boss_art(self, rom, x, y, type_id):
+        """Yield the body and any helper artwork at their canvas coordinates."""
+        for kind in ('boss', 'boss_helper'):
+            sprite=self._sprite(rom, kind, type_id)
+            if sprite is not None:
+                pix, _recipe=sprite
+                left, top=boss_art_origin(x, y, type_id, pix.width(), pix.height(),
+                                         helper=kind=='boss_helper')
+                yield pix, left, top
+
+    @staticmethod
+    def _boss_guide_pen():
+        return G.QPen(G.QColor(BOSS_GUIDE_COLOUR), 1, C.Qt.PenStyle.DotLine)
+
+    def _boss_sprite_items(self, pix, left, top, lock_x, colour, parent=None):
+        art=W.QGraphicsPixmapItem(pix,parent)
+        art.setPos(left,top)
+        border=W.QGraphicsRectItem(art.boundingRect(),art)
+        border.setPen(G.QPen(colour,1.25))
+        border.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+
+        edge_x=max(left,min(left+pix.width(),lock_x))
+        mid_y=top+pix.height()/2
+        connector=W.QGraphicsLineItem(edge_x,mid_y,lock_x,mid_y,parent)
+        connector.setPen(self._boss_guide_pen())
+        connector.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+        return art,connector
+
+    def _draw_boss_ghost(self, scene, x, y):
+        type_id=self.boss_box.currentData()
+        x, y=snap_boss_marker(x, y, type_id)
+        ghost=scene.addRect(0, 0, 16, 16, G.QPen(G.QColor(BOSS_GUIDE_COLOUR), 1.6),
+                            G.QBrush(G.QColor(20, 20, 20, 165)))
+        ghost.setPos(x, y)
+        ghost.setOpacity(.72)
+        ghost.setZValue(1000)
+        ghost.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+        line=W.QGraphicsLineItem(16, -y, 16, 672-y, ghost)
+        line.setPen(self._boss_guide_pen())
+        line.setZValue(-1)
+        line.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+        for pix, left, top in self._boss_art(self.host.document.build_rom(), x, y, type_id):
+            art,connector=self._boss_sprite_items(
+                pix,left-x,top-y,16,G.QColor(BOSS_GUIDE_COLOUR),ghost)
+            art.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+            connector.setZValue(-1)
+        self.ghost=ghost
+
     def _draw_overlays(self,scene,records,model):
         rom=self.host.document.build_rom()
         brush_event=G.QColor(EVENT_BORDER_COLOUR)
@@ -903,13 +958,25 @@ class LevelPanel(W.QWidget):
                                          draw_line=show_line)
             elif rec.category=='Enemy':
                 if y is None:continue
-                # Boss coordinates do not directly determine their visible sprite location.
-                # Keep the editable ROM placement marker, not boss artwork.
-                s=(self._sprite(rom,'enemy',rec.type_id)
-                   if rec.type_id not in BOSS_IDS else None)
+                boss=rec.type_id in BOSS_IDS
+                s=None if boss else self._sprite(rom,'enemy',rec.type_id)
                 color=G.QColor('#FF56CB' if self.selected is not None and
                     self.selected.category==rec.category and self.selected.ordinal==rec.ordinal
                     else '#A776DD')
+                if boss:
+                    tag=('record',rec.category,rec.ordinal)
+                    line=scene.addLine(x+16, 0, x+16, 672, self._boss_guide_pen())
+                    line.setZValue(8)
+                    line.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+                    line.setData(1,tag)
+                    for pix, left, top in self._boss_art(rom, x, y, rec.type_id):
+                        art,connector=self._boss_sprite_items(pix,left,top,x+16,color)
+                        scene.addItem(art)
+                        art.setZValue(10)
+                        self._attach(art, rec)
+                        scene.addItem(connector)
+                        connector.setZValue(8)
+                        connector.setData(1,tag)
                 if s:
                     pix,recipe=s
                     left=x-recipe['anchor_x'];top=y-recipe['anchor_y']
@@ -1055,12 +1122,7 @@ class LevelPanel(W.QWidget):
                      if (r.category,r.ordinal)==(meta[1],meta[2])),None)
 
     def _may_drag_record(self,meta,x,y):
-        """Allow enemy/event dragging and Fox band snapping, but not guide lines.
-
-        Dragging must not conflict with Ctrl+painting or the existing egg and
-        boss interactions. Trigger lines share the event's record tag, so do
-        not treat a press anywhere on the line as a draggable object.
-        """
+        """Allow dragging artwork and markers without grabbing trigger guides."""
         rec=self._drag_record_for_meta(meta)
         if rec is None or rec.y is None:
             return False
@@ -1072,12 +1134,16 @@ class LevelPanel(W.QWidget):
             pix,recipe=sprite
             left=rec.x-recipe['anchor_x'];top=rec.y-recipe['anchor_y']
             return left-2<=x<left+pix.width()+2 and top-2<=y<top+pix.height()+2
-        if not movable_record(rec.category,rec.type_id,BOSS_IDS):
+        if not movable_record(rec.category):
             return False
         if rec.x-2 <= x <= rec.x+18 and rec.y-2 <= y <= rec.y+18:
             return True
         # Sprite artwork can extend beyond the record anchor; trigger guides cannot be grabbed.
         if not self.host.document:return False
+        if rec.category=='Enemy' and rec.type_id in BOSS_IDS:
+            rom=self.host.document.build_rom()
+            return any(left<=x<left+pix.width() and top<=y<top+pix.height()
+                       for pix,left,top in self._boss_art(rom,rec.x,rec.y,rec.type_id))
         category='enemy' if rec.category=='Enemy' else 'event'
         if category=='event' and (rec.type_id not in LEVEL_ART_EVENTS or
                                   not self.appearance_enabled('event_sprites')):
@@ -1105,9 +1171,30 @@ class LevelPanel(W.QWidget):
         rom=self.host.document.build_rom()
         kind=('fox' if rec.category=='Fox spawn' else
               'enemy' if rec.category=='Enemy' else 'event')
-        sprite=(self._sprite(rom,kind,None if kind=='fox' else rec.type_id)
-                if kind!='event' or rec.type_id in LEVEL_ART_EVENTS else None)
+        boss_type=rec.type_id if kind=='enemy' and rec.type_id in BOSS_IDS else None
+        sprite=None
         preview=[]
+        guide=None
+        border_colour=FOX_SELECTED_COLOUR if kind=='fox' else '#F9B34C'
+        if boss_type is not None:
+            # Use a snapped marker as the reference so legacy placements
+            # preview at the same vertical position as the eventual drop.
+            sx,sy=snap_boss_marker(rec.x,rec.y,boss_type)
+            for pix,left,top in self._boss_art(rom,sx,sy,boss_type):
+                dx,dy=left-sx,top-sy
+                art,connector=self._boss_sprite_items(pix,dx,dy,16,G.QColor(border_colour))
+                scene.addItem(art)
+                art.setZValue(1000)
+                art.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+                preview.append((art,dx,dy))
+                scene.addItem(connector)
+                connector.setZValue(999)
+                preview.append((connector,0,0))
+            guide=scene.addLine(16,0,16,672,self._boss_guide_pen())
+            guide.setZValue(999)
+            guide.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+        elif kind!='event' or rec.type_id in LEVEL_ART_EVENTS:
+            sprite=self._sprite(rom,kind,None if kind=='fox' else rec.type_id)
         if sprite:
             pix,recipe=sprite
             offsets=(event_art_positions(0,0,rec.type_id,recipe)
@@ -1123,14 +1210,14 @@ class LevelPanel(W.QWidget):
                          pix.width(),pix.height())
         else:
             border_rect=(0,0,16,16)
-        border_colour=FOX_SELECTED_COLOUR if kind=='fox' else '#F9B34C'
         border=scene.addRect(*border_rect,G.QPen(G.QColor(border_colour),2.0),
                              G.QBrush(C.Qt.BrushStyle.NoBrush))
         border.setZValue(1001)
         border.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
         preview.append((border,0,0))
         self._object_drag={'record':rec,'offset':(x-rec.x,y-rec.y),
-                           'old':old_items,'preview':preview,'position':(rec.x,rec.y)}
+                           'old':old_items,'preview':preview,'position':(rec.x,rec.y),
+                           'boss_type':boss_type,'guide':guide}
         self._move_object_drag(x,y,meta)
 
     def _move_object_drag(self,x,y,meta):
@@ -1145,9 +1232,11 @@ class LevelPanel(W.QWidget):
             if band is None:return
             point=(rec.x,atlas_spawn_y(self.level,band))
         else:
-            point=drag_position(x,y,drag['offset'],limit)
+            point=drag_position(x,y,drag['offset'],limit,boss_type=drag['boss_type'])
             if point is None:return
         drag['position']=point
+        if drag['guide'] is not None:
+            drag['guide'].setPos(point[0],0)
         for item,dx,dy in drag['preview']:
             item.setPos(point[0]+dx,point[1]+dy)
 
@@ -1156,6 +1245,8 @@ class LevelPanel(W.QWidget):
         if drag is None:return
         self._object_drag=None
         scene=self.canvas.scene()
+        if drag['guide'] is not None and drag['guide'].scene() is scene:
+            scene.removeItem(drag['guide'])
         for item in drag['old']:
             if item.scene() is scene:
                 item.setOpacity(1)
@@ -1178,7 +1269,7 @@ class LevelPanel(W.QWidget):
             except EditError as exc:
                 W.QMessageBox.warning(self,'Cannot move Fox spawn',str(exc))
             return
-        point=drag_position(x,y,drag['offset'],limit)
+        point=drag_position(x,y,drag['offset'],limit,boss_type=drag['boss_type'])
         self._cancel_object_drag()
         if point is None or point==(rec.x,rec.y):return
         kind='enemy' if rec.category=='Enemy' else 'event'
@@ -1232,10 +1323,12 @@ class LevelPanel(W.QWidget):
                 if not self.host.boss_warning_shown:
                     self.host.boss_warning_shown=True
                     W.QMessageBox.warning(self,'Boss relocation is experimental',
-                        'Boss placement can move the arena camera lock, but battle '
-                        'objects or exit conditions may remain fixed. You may softlock.')
-                self.host.perform_edit('place_enemy',self.level,tx,ty,
-                                       self.boss_box.currentData(),boss=True)
+                        'Horizontal boss placement moves the camera lock and battle objects. '
+                        'Use terrain that gives Fox access to the fight and its helpers. '
+                        'Boss behaviour and camera release still need playtesting.')
+                type_id=self.boss_box.currentData()
+                tx,ty=snap_boss_marker(x,y,type_id)
+                self.host.perform_edit('place_enemy',self.level,tx,ty,type_id,boss=True)
             elif self.tool=='Egg':
                 self.host.perform_edit('place_egg_spawn',self.level,tx,ty,self.egg_box.currentData())
             elif self.tool=='Event':
@@ -1282,7 +1375,9 @@ class LevelPanel(W.QWidget):
         for it in self.canvas.scene().items():
             if not isinstance(it,W.QGraphicsRectItem):
                 continue
-            data=it.data(0)
+            parent=it.parentItem()
+            is_sprite_border=isinstance(parent,W.QGraphicsPixmapItem)
+            data=parent.data(0) if is_sprite_border else it.data(0)
             outline_data=it.data(1)
             is_art_border=(isinstance(outline_data,tuple) and
                            outline_data[:1]==('record',) and
@@ -1294,7 +1389,8 @@ class LevelPanel(W.QWidget):
             chosen=(rec is not None and data[1:]==(rec.category,rec.ordinal))
             if data[1]=='Enemy':
                 it.setPen(G.QPen(G.QColor('#FF56CB' if chosen else '#A776DD'),
-                                 2.5 if chosen else 2.0))
+                                 (2.0 if chosen else 1.25) if is_sprite_border
+                                 else (2.5 if chosen else 2.0)))
             elif data[1]=='Egg':
                 it.setPen(G.QPen(G.QColor(EVENT_SELECTED_COLOUR if chosen else '#EF6D70'),
                                  2.5 if chosen else 1.5))
@@ -1345,10 +1441,14 @@ class LevelPanel(W.QWidget):
                 W.QMessageBox.warning(self,'Cannot edit warp exit',str(exc))
             return
         if not kind:return
+        x=self.edit_x.value()
+        y=self.edit_y.value() if rec.category!='Egg' and rec.y is not None else None
+        type_id=self.edit_type.value()
+        if kind=='enemy' and type_id in BOSS_MARKER_Y:
+            x,y=snap_boss_marker(x,self.edit_y.value(),type_id)
         try:
-            self.host.perform_edit('move_object',kind,self.level,rec.ordinal,self.edit_x.value(),
-                 (self.edit_y.value() if rec.category!='Egg' and rec.y is not None else None),
-                 type_id=self.edit_type.value(),
+            self.host.perform_edit('move_object',kind,self.level,rec.ordinal,x,y,
+                 type_id=type_id,
                  trigger_x=(self.edit_trigger.value() if rec.category=='Event' else None),
                  param=(self.edit_param.value() if rec.category=='Event' else None))
             self.selected=None

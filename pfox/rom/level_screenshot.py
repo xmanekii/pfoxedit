@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from PIL import ImageDraw, ImageFont
 
+from pfox.support.boss_artwork import boss_art_origin
 from pfox.support.egg_render_geometry import egg_sprite_top_left
 from pfox.support.void_geometry import level_void_cells, valid_void_pairs, VOID_PURPLE
 from pfox.rom.overlays import egg_tiles_for_level, parse_level
@@ -54,12 +55,33 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
     if terrain_voids is None:
         terrain_voids=level_void_cells(model,level) if hasattr(model,'get_screen') else ()
 
-    # Draw sprites and markers in the same stacking order as the editor.
+    # Draw open voids at terrain level, before gameplay sprites.
+    pairs=valid_void_pairs(terrain_voids)
+    if pairs:
+        void_sprite=sprite_lookup('void',None)
+        draw=ImageDraw.Draw(base)
+        for x,y in pairs:
+            if not 0<=x<=width-32:
+                continue
+            bounds=(x,y,x+31,y+15)
+            if void_sprite is None:
+                draw.rectangle(bounds,fill=(0,0,0))
+            else:
+                pic,recipe=void_sprite
+                _paste_sprite(base,pic,x-recipe['anchor_x'],y-recipe['anchor_y'])
+            draw.rectangle(bounds,outline=VOID_PURPLE,width=1)
+
     for rec in records:
-        if (rec.category!='Enemy' or rec.y is None or rec.x>=width
-                or rec.type_id in BOSS_IDS):
-            # Boss artwork is displaced from the stored record in both axes;
-            # do not render it or its fallback marker without that geometry.
+        if rec.category!='Enemy' or rec.y is None or rec.x>=width:
+            continue
+        if rec.type_id in BOSS_IDS:
+            for kind in ('boss','boss_helper'):
+                sprite=sprite_lookup(kind,rec.type_id)
+                if sprite is not None:
+                    pic,_recipe=sprite
+                    px,py=boss_art_origin(rec.x,rec.y,rec.type_id,pic.width,pic.height,
+                                          helper=kind=='boss_helper')
+                    _paste_sprite(base,pic,px,py)
             continue
         sprite=sprite_lookup('enemy',rec.type_id)
         if sprite is None:
@@ -105,19 +127,5 @@ def compose_level_screenshot(model, level, rom, sprite_lookup, *, records=None,
             _paste_sprite(base,pic,px,py)
             ImageDraw.Draw(base).rectangle((px,py,px+pic.width-1,py+pic.height-1),
                                            outline=EGG_RED,width=1)
-
-    # Valid entrances are isolated adjacent pairs. Export the actual open-void
-    # artwork with a shared, inward purple border around its 32×16 footprint.
-    # Unlike the editor, export neither individual V letters nor a centre seam.
-    # Without a filled recipe, retain the original terrain unchanged.
-    pairs=valid_void_pairs(terrain_voids)
-    void_sprite=sprite_lookup('void',None) if pairs else None
-    if void_sprite is not None:
-        pic,recipe=void_sprite
-        draw=ImageDraw.Draw(base)
-        for x,y in pairs:
-            if 0<=x and x+31<width:
-                _paste_sprite(base,pic,x-recipe['anchor_x'],y-recipe['anchor_y'])
-                draw.rectangle((x,y,x+31,y+15),outline=VOID_PURPLE,width=2)
 
     return base.convert('RGB')

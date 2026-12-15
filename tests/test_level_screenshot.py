@@ -59,7 +59,7 @@ def test_native_dimensions_cropped_at_guard_and_editor_guides_omitted():
     # No screen-grid, END line, guard line, exit line, or vertical egg line.
     for xy in ((256,200),(255,200),(240,300),(32,300),(160,0),(0,224)):
         assert pic.getpixel(xy) in ((9,21,33),(90,70,50))
-    # Without a filled open-void recipe, export has neither V nor outline.
+    # A void record on its own does not replace terrain.
     assert pic.getpixel((160,80))==(9,21,33)
     assert pic.getpixel((161,81))==(9,21,33)
     assert pic.getpixel((175,88))==(9,21,33)
@@ -83,6 +83,24 @@ def test_unknown_ordinary_enemy_has_marker_not_missing_placement():
         records=[record('Enemy',32,32,0x07)],terrain_eggs={})
     assert pic.getpixel((32,32))==ENEMY_PURPLE
     assert pic.getpixel((48,40))==(9,21,33)
+
+
+def test_boss_and_helper_export_without_outlines_or_marker():
+    def boss_art(kind, ident):
+        if ident==0x0C and kind=='boss':
+            return Image.new('RGBA',(48,40),(200,75,25,255)),{}
+        if ident==0x0C and kind=='boss_helper':
+            return Image.new('RGBA',(24,32),(35,180,200,255)),{}
+        return None
+
+    pic=compose_level_screenshot(DummyLevel(),0,b'',boss_art,
+        records=[record('Enemy',496,248,0x0C),record('Enemy',240,70,0x08)],
+        terrain_eggs={})
+    assert pic.crop((288,360,336,400)).getcolors()==[(48*40,(200,75,25))]
+    assert pic.crop((464,304,488,336)).getcolors()==[(24*32,(35,180,200))]
+    for xy in ((287,360),(336,399),(463,304),(488,335),(496,248),(511,380)):
+        assert pic.getpixel(xy)==(90,70,50)
+    assert pic.getpixel((240,70))==(9,21,33)
 
 
 def test_egg_enemy_uses_special_egg_anchor_and_red_outline():
@@ -129,7 +147,7 @@ def test_open_void_recipe_only_replaces_exact_horizontal_pairs():
     assert pic.getpixel((271,79))==VOID_PURPLE
     # The two metatiles share one outline; no middle seam or V is added.
     assert pic.getpixel((16,32))==VOID_PURPLE
-    assert pic.getpixel((17,33))==VOID_PURPLE
+    assert pic.getpixel((17,33))==(165,30,225)
     assert pic.getpixel((47,47))==VOID_PURPLE
     assert pic.getpixel((31,34))==(165,30,225)
     assert pic.getpixel((32,34))==(165,30,225)
@@ -139,12 +157,12 @@ def test_open_void_recipe_only_replaces_exact_horizontal_pairs():
     assert pic.getpixel((128,48))==(9,21,33)
 
 
-def test_unfilled_void_slot_produces_no_screenshot_overlay():
+def test_unfilled_void_slot_draws_a_black_opening():
     pic=compose_level_screenshot(DummyLevel(),0,b'',lambda kind,identifier:None,
            records=[record('Void entrance',16,32,0x19)],terrain_eggs={},
            terrain_voids=((16,32),(32,32)))
-    assert pic.getpixel((16,32))==(9,21,33)
-    assert pic.getpixel((24,40))==(9,21,33)
+    assert pic.getpixel((16,32))==VOID_PURPLE
+    assert pic.getpixel((24,40))==(0,0,0)
 
 
 def test_void_outline_is_visible_over_black_artwork_and_kept_inside_pair():
@@ -156,7 +174,7 @@ def test_void_outline_is_visible_over_black_artwork_and_kept_inside_pair():
     pic=compose_level_screenshot(DummyLevel(),0,b'',black_void,
         records=[],terrain_eggs={},terrain_voids=((16,32),(32,32)))
     assert pic.getpixel((16,32))==VOID_PURPLE
-    assert pic.getpixel((17,33))==VOID_PURPLE
+    assert pic.getpixel((17,33))==(0,0,0)
     assert pic.getpixel((47,47))==VOID_PURPLE
     assert pic.getpixel((18,34))==(0,0,0)
     # The outline is drawn inward, not onto adjacent terrain.

@@ -37,7 +37,7 @@ Use the virtual environment's Python executable instead of `python` if you haven
 - **Levels screen palette:** resize the Screens section by dragging its divider, zoom its thumbnails independently, or double-click a screen thumbnail to edit its definition in Structures. Screen palette size and zoom are remembered across launches. The starting thumbnail zoom is 160%; Structures definition thumbnails start at 140% (100% for Metatiles/VDP tiles), while the child palette defaults to 100% when displaying Metatiles or VDP tiles.
 - **Preferences → Appearance:** show/hide screen boundaries, event artwork and trigger lines, or display egg-content guide lines only for aligned eggs. These display options are saved and do not affect screenshot exports.
 - **Void destination rules:** edit the global thresholds and destination offset.
-- **Export:** save edited ROMs or generate pixel-accurate PNG images of entire levels. The optional `void` sprite recipe draws open voids only for exactly two adjacent `$19` metatiles, with a single purple outline around each valid pair; until populated, PNGs retain the terrain. Event piston pairs are rendered in both Levels and PNG exports at their known offsets.
+- **Export:** save edited ROMs or generate native-resolution PNGs. 
 
 ### Main controls
 
@@ -57,7 +57,7 @@ Use the virtual environment's Python executable instead of `python` if you haven
 | Apply selected placement fields | **Enter** in a record field |
 | Open About and tutorial link | **F1** |
 | Pan the level view | **Right- or middle-button drag** |
-| Zoom the level view | **Ctrl+mouse wheel** |
+| Zoom the level view | **Ctrl++ / Ctrl+-** |
 
 ## Editing notes and limitations
 
@@ -67,9 +67,9 @@ Use the virtual environment's Python executable instead of `python` if you haven
 
 **Fox spawn.** The initial horizontal position and within-band Y offset remain fixed by the original engine. Only the existing per-level Y-band selector ($01, $02 or $03) is edited; warp layouts retain their distinct near-top offset. No engine routines are modified.
 
-**Events and bosses.** Certain enemy/event placements have game-engine restrictions. **Boss placement is currently experimental**; bosses placed arbitrarily (i.e. not in their original location) generally break the game.
+**Events and bosses.** Certain enemy/event placements have game-engine restrictions. **Custom boss placment is working but experimental.** 
 
-**ROM data.** ROM edits operate within the game's existing data structures. Some object-list edits may relocate or repack records within known available ROM space, with confirmation. See **Data allocation** in the editor for the technical details.
+**ROM data.** ROM edits operate within the game's existing data structures where possible. Some object-list edits may relocate or repack records within known available ROM space, with confirmation. See **Data allocation** in the editor for the technical details.
 
 **Graphics.** Game graphics are read-only. Sprite previews come from the user-provided ROM and the included `object_sprites.json` recipes; some objects have no identified sprite artwork. This is not a sprite or tileset graphics editor.
 

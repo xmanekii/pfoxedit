@@ -112,15 +112,21 @@ def test_no_egg_terrain_edit_when_moving_assignment(doc):
 
 
 def test_void_paint_and_derived_layout(doc):
+    from pfox.support.void_geometry import level_void_cells, valid_void_pairs
+
     level=0;x=4016;y=592
+    original_rom=doc.build_rom()
+    original_cells=set(level_void_cells(doc.view(level),level))
     doc.paint_void(level,x,y)
     mm=doc.view(level)
-    for xx in (x,x+16):
-        s=mm.get_screen(mm.descriptors[level],xx//256,y//224)
-        assert s.meta[(y%224)//16][(xx%256)//16]==0x19
+    cells=level_void_cells(mm,level)
+    assert set(cells)==original_cells | {(x,y),(x+16,y)}
+    assert (x,y) in valid_void_pairs(cells)
     rr=parse_level(doc.build_rom(),level,mm)
-    assert any(r.category=='Void entrance' and r.x==x for r in rr)
+    assert any(r.category=='Void entrance' and (r.x,r.y)==(x,y) for r in rr)
     assert warp_layout_for_stage(doc.build_rom(),level)==0x15
+    assert doc.undo()
+    assert doc.build_rom()==original_rom
 
 
 def test_shared_structure_definition_write_and_undo(doc):

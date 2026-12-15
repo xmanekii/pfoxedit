@@ -13,6 +13,14 @@ import hashlib
 from pfox.rom.structure import BANK_TABLES, LEVELS, PsychoFox
 from pfox.rom.structure_library import LibraryIndex, LAYERS, BYTES_PER_RECORD, bank_for_level
 from pfox.rom.overlays import EVENT_TYPES, EGG_TYPES
+from pfox.rom.boss_relocation import (
+    BOSS_IDS, CODE_START, CODE_END, STOCK_TRIGGERS, has_relocation,
+    install_relocation, supports_relocation,
+)
+from pfox.rom.boss_graphics import (
+    CODE_START as GRAPHICS_CODE_START, CODE_END as GRAPHICS_CODE_END,
+    has_graphics_restore, install_graphics_restore, needs_graphics_restore,
+)
 from pfox.support.fox_spawn import SPAWN_BAND_TABLE, SPAWN_BANDS
 from pfox.rom.warp_logic import (read_warp_settings, validate_settings, WarpLogicError,
                         THRESHOLD_OFFSET, BASE_IMMEDIATE_OFFSET)
@@ -26,7 +34,6 @@ LIST_TABLES={'enemy':0x12400,'egg':0x5753,'event':0x514C}
 RECORD_SIZES={'enemy':4,'egg':2,'event':8}
 TERMINATORS={'enemy':b'\x1F\x00\x00\x00','egg':b'\xFF','event':b'\xFF'}
 ENEMY_TYPES=(0,1,2,3,4,5,6,7,8,0x0C,0x11,0x16)
-BOSS_IDS=(0x08,0x0C,0x11,0x16)
 
 class EditError(ValueError):
     """An edit cannot safely be encoded in the original ROM format."""
@@ -269,6 +276,27 @@ class EditorDocument:
             else:
                 self.struct_edits[pos]=b
 
+    def _boss_relocation_needed(self, rom):
+        def placements(records):
+            return {(r[3], r[0] * 256 + (r[1] & 0xF0))
+                    for r in records if r[3] in BOSS_IDS}
+
+        if supports_relocation(rom):
+            # This also upgrades relocated boss records from older editor exports.
+            return any(placements(self._records('enemy', level))
+                       - {STOCK_TRIGGERS.get(level)} for level in range(21))
+
+        # Leave hand-patched inputs usable, but reject a move the engine
+        # in that input might not support.
+        for (kind, level), records in self.list_edits.items():
+            if kind != 'enemy':
+                continue
+            original = self.slots[kind, level].orig_bytes[:-4]
+            before = (original[i:i + 4] for i in range(0, len(original), 4))
+            if placements(records) - placements(before):
+                raise EditError('Boss relocation requires the stock boss code or a supported export.')
+        return False
+
     def build_rom(self,*,with_checksum:bool=False)->bytes:
         # Cache assembled bytes by revision; discard after an edit.
         if self._rom_cache is not None:
@@ -280,17 +308,40 @@ class EditorDocument:
         out=bytearray(self.original)
         for pos,b in self.struct_edits.items():
             out[pos]=b
+        relocation = has_relocation(out)
+        if not relocation and self._boss_relocation_needed(out):
+            if any(slot.kind == 'enemy' and slot.start < CODE_END
+                   and slot.orig_end > CODE_START for slot in self.slots.values()):
+                raise EditError('A live enemy list overlaps the boss relocation code range.')
+            try:
+                install_relocation(out)
+            except ValueError as exc:
+                raise EditError(str(exc)) from exc
+            relocation = True
+        graphics_restore = has_graphics_restore(out)
+        if not graphics_restore and (relocation or any(
+                needs_graphics_restore(self._records('enemy', level))
+                for level in range(21))):
+            if any(slot.kind == 'enemy' and slot.start < GRAPHICS_CODE_END
+                   and slot.orig_end > GRAPHICS_CODE_START for slot in self.slots.values()):
+                raise EditError('A live enemy list overlaps the boss graphics restoration code range.')
+            try:
+                install_graphics_restore(out)
+            except ValueError as exc:
+                raise EditError(str(exc)) from exc
+            graphics_restore = True
+        bank4_pool = (POOL4[0], GRAPHICS_CODE_START) if graphics_restore else POOL4
         # Treat complete lists, including terminators, as occupied.
         reserved={'bank1':[], 'bank4':[]}
         for slot in self.slots.values():
             pool='bank4' if slot.kind=='enemy' else 'bank1'
-            start,end=POOL4 if pool=='bank4' else POOL1
+            start,end=bank4_pool if pool=='bank4' else POOL1
             if slot.start<end and slot.orig_end>start:
                 reserved[pool].append((slot.start,slot.orig_end))
         allocated={'bank1':[], 'bank4':[]}
 
         def first_fit(pool, payload):
-            start,end=POOL4 if pool=='bank4' else POOL1
+            start,end=bank4_pool if pool=='bank4' else POOL1
             occupied=reserved[pool]+allocated[pool]
             for pos in range(start,end-len(payload)+1):
                 stop=pos+len(payload)
@@ -395,6 +446,7 @@ class EditorDocument:
         never to arbitrary FF runs elsewhere in the ROM.
         """
         rom=self.build_rom()
+        bank4_pool = (POOL4[0], GRAPHICS_CODE_START) if has_graphics_restore(rom) else POOL4
         rows=[]
         occupied={'bank1':[],'bank4':[]}
         for kind in ('egg','event','enemy'):
@@ -405,7 +457,7 @@ class EditorDocument:
                 count=len(self._records(kind,level))
                 size=count*RECORD_SIZES[kind]+len(TERMINATORS[kind])
                 pool='bank4' if kind=='enemy' else 'bank1'
-                start,end=POOL4 if pool=='bank4' else POOL1
+                start,end=bank4_pool if pool=='bank4' else POOL1
                 if start<=pos and pos+size<=end:
                     occupied[pool].append((pos,pos+size))
                 rows.append(dict(kind=kind,level=level,label=LEVELS[level][0],
@@ -415,7 +467,7 @@ class EditorDocument:
                                  moved=pos!=slot.start,
                                  reserve=(pool if start<=pos and pos+size<=end else None)))
         pools=[]
-        for name,(lo,hi) in [('bank1',POOL1),('bank4',POOL4)]:
+        for name,(lo,hi) in [('bank1',POOL1),('bank4',bank4_pool)]:
             ranges=list(occupied[name])
             for slot in self.slots.values():
                 if (name=='bank4')!=(slot.kind=='enemy'):
@@ -763,26 +815,23 @@ class EditorDocument:
         node=model.resolve(desc,path)
         if node['id']==new_id:return
         parent_off=model.physical(desc.pointer+sec*3+band)
-        parent_id=self.build_rom()[parent_off]
+        parent_id=model.rom[parent_off]
         # Copy only shared ancestors along the screen-to-strip reference path.
-        for depth,child_slot in enumerate((None,hi,q,st)):
+        for depth,child_slot in enumerate((hi,q,st,row)):
             kind=LAYERS[depth]
-            current_idx=self.library()
-            if current_idx.count(model.bank,kind,parent_id)>1:
-                new=self._free_id(current_idx,model.bank,kind)
-                oldraw=current_idx.raw(model.bank,kind,parent_id)
-                new_addr=physical(model.bank,BANK_TABLES[model.bank][depth]+new*BYTES_PER_RECORD[depth])
-                self._write(new_addr,oldraw)
+            table=BANK_TABLES[model.bank][depth]
+            size=BYTES_PER_RECORD[depth]
+            source=addr=physical(model.bank,table+parent_id*size)
+            if idx.count(model.bank,kind,parent_id)>1:
+                new=self._free_id(idx,model.bank,kind)
+                addr=physical(model.bank,table+new*size)
+                self._write(addr,idx.raw(model.bank,kind,parent_id))
                 self._write(parent_off,bytes([new]))
-                parent_id=new
             if depth==3:
-                addr=physical(model.bank,BANK_TABLES[model.bank][3]+parent_id*7+row)
-                self._write(addr,bytes([new_id]))
+                self._write(addr+child_slot,bytes([new_id]))
                 return
-            slot=(hi,q,st)[depth]
-            addr=physical(model.bank,BANK_TABLES[model.bank][depth]+parent_id*BYTES_PER_RECORD[depth]+slot)
-            parent_id=self.build_rom()[addr]
-            parent_off=addr
+            parent_off=addr+child_slot
+            parent_id=model.rom[source+child_slot]
         raise AssertionError('copy-on-write traversal failed')
 
     def paint_void(self,level:int,x:int,y:int):
@@ -791,6 +840,9 @@ class EditorDocument:
         y=(int(y)//16)*16
         def action():
             self._set_metatile_local(level,x,y,0x19)
+            # The second tile must see the copies allocated for the first.
+            self._rom_cache=None
+            self._library_cache=None
             self._set_metatile_local(level,x+16,y,0x19)
         self._transaction(action,check_library=True)
 

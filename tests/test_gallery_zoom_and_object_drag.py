@@ -47,13 +47,11 @@ def test_zoom_steps_and_clamps():
     assert scaled_size(56,58,300)==(168,174)
 
 
-def test_drag_only_regular_enemies_and_events():
-    bosses={0x11,0x16}
-    assert movable_record('Enemy',0x01,bosses)
-    assert movable_record('Event',0x01,bosses)
-    assert not movable_record('Enemy',0x11,bosses)
-    for cat in ('Boss','Egg','Screen','Fox spawn','Void entrance','Warp exit'):
-        assert not movable_record(cat,1,bosses)
+def test_drag_enemies_including_bosses_and_events():
+    assert movable_record('Enemy')
+    assert movable_record('Event')
+    for cat in ('Egg','Screen','Fox spawn','Void entrance','Warp exit'):
+        assert not movable_record(cat)
 
 
 def test_drag_snap_preserves_pointer_offset_and_rejects_guard_and_outside():

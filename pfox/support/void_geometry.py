@@ -74,17 +74,16 @@ def mark_void_tiles(image, cells):
 def valid_void_pairs(cells):
     """Return only isolated, precisely two-metatile horizontal void entrances.
 
-    Three or more consecutive $19 cells are ambiguous, not valid pairs.
-    Works across scenery sections because coordinates are absolute.
+    Reject touching $19 cells on every side, including across section boundaries.
     """
-    rows={}
-    for x,y in set(cells):
-        rows.setdefault(y,set()).add(x)
+    cells=set(cells)
     pairs=[]
-    for y,xs in rows.items():
-        for x in xs:
-            if x+16 in xs and x-16 not in xs and x+32 not in xs:
-                pairs.append((x,y))
+    for x,y in cells:
+        if (x+16,y) not in cells or (x-16,y) in cells or (x+32,y) in cells:
+            continue
+        if any((x+dx,y+dy) in cells for dx in (-16,0,16,32) for dy in (-16,16)):
+            continue
+        pairs.append((x,y))
     return tuple(sorted(pairs,key=lambda cell:(cell[1],cell[0])))
 
 

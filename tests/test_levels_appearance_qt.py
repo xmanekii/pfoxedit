@@ -3,6 +3,7 @@ import os
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from PIL import Image
 import pytest
 
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
@@ -61,6 +62,25 @@ def test_zoom_split_persist_and_gallery_double_click(qt_window):
         assert new.level_panel._screens_height_percent==saved_fraction
     finally:
         new.close()
+
+
+def test_switching_worlds_in_the_same_bank_refreshes_existing_screen_icons(qt_window):
+    _,window,_=qt_window
+    panel=window.level_panel
+    assert bank_for_level(0)==bank_for_level(3)
+    colours={'1':(90,40,10),'2':(10,80,120)}
+
+    def render(_bank,_kind,_ident,world):
+        return Image.new('RGB',(256,224),colours[world])
+
+    with patch.object(window.renderer(),'render',side_effect=render):
+        panel.adjust_screen_zoom(1)
+        item=panel.screen_gallery.item(0)
+        for level,world in ((0,'1'),(3,'2'),(0,'1')):
+            panel.level_box.setCurrentIndex(level)
+            assert panel.screen_gallery.item(0) is item
+            image=item.icon().pixmap(panel.screen_gallery.iconSize()).toImage()
+            assert image.pixelColor(image.width()//2,image.height()//2).getRgb()[:3]==colours[world]
 
 
 def test_preferences_immediate_toggles_and_restore_defaults(qt_window,monkeypatch):

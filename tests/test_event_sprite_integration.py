@@ -25,7 +25,7 @@ def test_all_consolidated_recipes_are_valid_v3():
     assert 'void' in recipes  # May be an empty slot or a completed user recipe.
     assert set(('event:20','event:21','event:01','event:4a','event:4b')) <= set(recipes)
     assert all(recipes[f'boss:{i:02x}']['pieces'] for i in (8,12,17,22))
-    assert all(recipes[f'boss_helper:{i:02x}']['pieces'] for i in (8,12,22))
+    assert all(recipes[f'boss_helper:{i:02x}']['pieces'] for i in (0x11,0x0C,0x16))
     assert (recipes['event:01']['cols'],recipes['event:01']['rows'])==(1,15)
     assert all(recipes[f'event:{i:02x}']['palette']=='background' for i in (0x20,0x21))
     assert set(k for k in recipes if k.startswith('event:')) == {
@@ -131,17 +131,21 @@ def test_screenshot_exports_pole_wind_and_pistons_but_not_ball_or_stairs():
     assert pic.getpixel((160,100))==(120,240,10)
 
 
-def test_boss_placement_is_not_exported_even_if_sprite_available():
+def test_screenshot_uses_boss_recipes_without_placement_markers():
     calls=[]
     def lookup(kind,ident):
         calls.append((kind,ident))
-        return Image.new('RGBA',(32,64),(245,20,55,255)),{'anchor_x':0,'anchor_y':0}
+        if kind=='boss':
+            return Image.new('RGBA',(32,64),(245,20,55,255)),{}
+        return None
     pic=compose_level_screenshot(DummyLevel(),0,b'',lookup,
         records=[S(category='Enemy',x=64,y=100,type_id=0x08),
                  S(category='Enemy',x=128,y=100,type_id=0x0c),
                  S(category='Enemy',x=192,y=100,type_id=0x11),
                  S(category='Enemy',x=224,y=100,type_id=0x16)],terrain_eggs={})
-    assert not calls
+    assert calls==[(kind,ident) for ident in (0x08,0x0C,0x11,0x16)
+                   for kind in ('boss','boss_helper')]
+    assert pic.getpixel((0,100))==(245,20,55)
     for x in (64,128,192,224):
         assert pic.getpixel((x,100))==(8,16,24)
 

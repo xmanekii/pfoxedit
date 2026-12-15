@@ -342,8 +342,9 @@ class PixelView(W.QGraphicsView):
     drag_moved=C.pyqtSignal(float,float,object)
     drag_finished=C.pyqtSignal(float,float,object)
     drag_cancelled=C.pyqtSignal()
-    def __init__(self):
+    def __init__(self, *, wheel_zoom=True):
         super().__init__()
+        self.wheel_zoom=wheel_zoom
         self.setScene(W.QGraphicsScene(self))
         self.setDragMode(W.QGraphicsView.DragMode.ScrollHandDrag)
         self.setRenderHints(G.QPainter.RenderHint.TextAntialiasing)
@@ -488,7 +489,7 @@ class PixelView(W.QGraphicsView):
         super().keyReleaseEvent(event)
 
     def wheelEvent(self,event):
-        if event.modifiers() & C.Qt.KeyboardModifier.ControlModifier:
+        if self.wheel_zoom and event.modifiers() & C.Qt.KeyboardModifier.ControlModifier:
             self.zoom_request.emit(1 if event.angleDelta().y()>0 else -1)
             event.accept()
             return
