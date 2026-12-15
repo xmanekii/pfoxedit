@@ -27,10 +27,10 @@ def boss_art_origin(x, y, type_id, width, height, *, helper=False):
     if type_id == 0x08:
         return x - 5 * METATILE, y
     if type_id == 0x11:
-        right = x - (3 if helper else 8) * METATILE
+        right = x - (2 if helper else 7) * METATILE
         bottom = band_bottom - 3 * METATILE
     elif type_id == 0x0C:
-        right = marker_right - (24 if helper else 176)
+        right = marker_right - (40 if helper else 176)
         bottom = band_bottom - (112 if helper else 48)
     else:  # $16
         if not helper:
