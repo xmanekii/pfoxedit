@@ -672,6 +672,8 @@ class EditorDocument:
                     b[0:2]=bytes((trigger_x>>8,trigger_x & 0xFF))
                 if param is not None:
                     if not 0<=param<=0xFF:raise EditError('Bad event parameter')
+                    if b[2] in (0x20,0x21) and param & 0x0F:
+                        raise EditError('Staircase length must be a multiple of $10')
                     b[7]=param
             rr[ordinal]=bytes(b)
             self._set_records(kind,level,rr)
@@ -687,6 +689,8 @@ class EditorDocument:
         if not 0<=tx<=0xFFFF:raise EditError('Trigger X must be a 16-bit coordinate')
         par=(0x60 if type_id in (0x20,0x21) else 0xFF) if param is None else param
         if not 0<=par<=0xFF:raise EditError('Event parameter must be byte')
+        if type_id in (0x20,0x21) and par & 0x0F:
+            raise EditError('Staircase length must be a multiple of $10')
         rec=bytes((tx>>8,tx & 0xFF,type_id))+x.to_bytes(2,'little')+y.to_bytes(2,'little')+bytes((par,))
         self._transaction(lambda:self._set_records('event',level,self._records('event',level)+[rec]))
         return rec

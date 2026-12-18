@@ -11,6 +11,35 @@ from pfox.support.gallery_zoom import thumbnail_cell_size
 
 
 
+class EventParameterSpin(W.QSpinBox):
+    def __init__(self):
+        super().__init__()
+        self.staircase = False
+        self.setDisplayIntegerBase(16)
+        self.setPrefix('$')
+        self.setMinimumWidth(75)
+        self.setRange(0, 255)
+
+    def set_staircase(self, enabled):
+        self.staircase = enabled
+        self.setRange(0, 0xF0 if enabled else 0xFF)
+        self.setSingleStep(0x10 if enabled else 1)
+        if enabled and self.value() & 0x0F:
+            self.setValue(self.value() & 0xF0)
+
+    def validate(self, text, pos):
+        state, text, pos = super().validate(text, pos)
+        if self.staircase and state == G.QValidator.State.Acceptable:
+            if self.valueFromText(text) & 0x0F:
+                state = G.QValidator.State.Intermediate if len(text.removeprefix('$')) == 1 else G.QValidator.State.Invalid
+        return state, text, pos
+
+    def fixup(self, text):
+        if self.staircase:
+            return self.prefix() + self.textFromValue(self.value())
+        return super().fixup(text)
+
+
 def hex_spin(low=0,high=255,value=0):
     box=W.QSpinBox()
     box.setRange(low,high)

@@ -7,8 +7,19 @@ from __future__ import annotations
 
 from PIL import Image, ImageDraw
 
-# Staircases still need runtime rendering research; piston pairs are known.
+# Staircases use geometry outlines rather than sprite recipes.
 MARKER_ONLY_EVENTS = frozenset((0x20, 0x21))
+STAIRCASE_IDS = MARKER_ONLY_EVENTS
+
+
+def staircase_steps(x, y, ident, param):
+    """Additional metatile origins, excluding the top-step marker."""
+    if ident not in STAIRCASE_IDS:
+        return ()
+    dx = -16 if ident == 0x20 else 16
+    return tuple((x + dx*i, y + 16*i) for i in range(1, param >> 4))
+
+
 PISTON_SPACING = {0x40: -4*16, 0x42: -2*16, 0x46: 3*16}
 BALL_EVENTS = frozenset((0x22, 0x23, 0x4A, 0x4B))
 LEVEL_ART_EVENTS = frozenset((0x01, 0x22, 0x23, 0x31, 0x33,

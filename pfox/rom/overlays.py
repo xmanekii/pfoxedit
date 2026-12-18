@@ -158,6 +158,28 @@ def egg_tiles_for_level(model) -> dict[int, list[tuple[int,int]]]:
     return result
 
 
+def warp_pipe_entrances(model) -> dict[int, list[int]]:
+    """Map the left edge of each $98/$99 pipe entrance to its atlas rows."""
+    if not 0x15 <= model.current_level <= 0x1C:
+        return {}
+    desc=model.descriptors[model.current_level]
+    left=set()
+    right=set()
+    for section in range(desc.guard_start):
+        for band in range(3):
+            meta=model.get_screen(desc,section,band).meta
+            for row,cells in enumerate(meta):
+                for col,tile in enumerate(cells):
+                    if tile in (0x98,0x99):
+                        (left if tile==0x98 else right).add(
+                            (section*256+col*16,band*224+row*16))
+    result={}
+    for x,y in sorted(left):
+        if (x+16,y) in right:
+            result.setdefault(x,[]).append(y)
+    return result
+
+
 def _resolve_egg_terrain(records: list[Record], model) -> list[Record]:
     """Attach a vertical egg coordinate only when X selects exactly one tile.
 
@@ -352,7 +374,7 @@ def _read_events(rom, level):
                 f'OBJECT Y (raw game coordinate): {hx(raw_y,4)} ; bytes {raw_x(raw_y)}\n'
                 f'Atlas Y (three 224px bands): {"unmapped" if y is None else y}\n'
                 f'Last parameter byte: {hx(b[7])}')
-        if t in (0x20,0x21) and b[7] in (0x40,0x50,0x60):
+        if t in (0x20,0x21) and not (b[7] & 0x0F):
             detail+=f'\nStaircase span: {b[7]//16} retracting steps'
         result.append(Record('Event',ordinal,x,y,t,name,o,b,detail,trigger))
     raise ValueError('Event list missing terminator')

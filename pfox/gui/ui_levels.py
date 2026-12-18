@@ -6,7 +6,7 @@ from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 from pfox.rom.editor_core import EditError, ENEMY_TYPES, BOSS_IDS
 from pfox.rom.structure import LEVELS
 from pfox.rom.structure_library import bank_for_level
-from pfox.rom.overlays import parse_level, egg_tiles_for_level, EVENT_TYPES, EGG_TYPES
+from pfox.rom.overlays import parse_level, egg_tiles_for_level, warp_pipe_entrances, EVENT_TYPES, EGG_TYPES
 from pfox.gui.qt_graphics import pil_pixmap
 from pfox.support.egg_render_geometry import egg_sprite_top_left
 from pfox.support.void_geometry import void_metatile_cells, mark_void_tiles, void_thumbnail
@@ -20,18 +20,21 @@ from pfox.support.object_drag import movable_record, drag_position, shifted_even
 from pfox.support.fox_spawn import atlas_spawn_y, snapped_spawn_band
 from pfox.support.event_artwork import (
     LEVEL_ART_EVENTS, PISTON_SPACING, event_art_origin, event_art_positions,
-    event_art_bounds,
+    event_art_bounds, STAIRCASE_IDS, staircase_steps,
 )
 
 
 
-from pfox.gui.ui_widgets import hex_spin, qlabel, section_label, scene_text, palette_icon, ResponsiveBrushGrid, CompactObjectGrid, ArtworkPreview, PixelView
+from pfox.gui.ui_widgets import EventParameterSpin, hex_spin, qlabel, section_label, scene_text, palette_icon, ResponsiveBrushGrid, CompactObjectGrid, ArtworkPreview, PixelView
 
 EVENT_BORDER_COLOUR = '#7AD1CF'
 EVENT_SELECTED_COLOUR = '#FFE04D'
 FOX_BORDER_COLOUR = '#95E6A1'
 BOSS_GUIDE_COLOUR = '#E89BDF'
 FOX_SELECTED_COLOUR = '#FFAA35'
+WARP_BORDER_COLOUR = '#BDB1F5'
+WARP_SELECTED_COLOUR = EVENT_SELECTED_COLOUR
+WARP_TEXT_COLOUR = '#CFC6FC'
 
 class LevelPanel(W.QWidget):
     """Artwork, gameplay overlay, paint palettes and record inspector."""
@@ -299,13 +302,15 @@ class LevelPanel(W.QWidget):
         self.edit_y=W.QSpinBox();self.edit_y.setRange(0,671)
         self.edit_type=hex_spin()
         self.edit_trigger=hex_spin(0,0xFFFF)
-        self.edit_param=hex_spin()
+        self.edit_param=EventParameterSpin()
         form.addRow('World X',self.edit_x)
         form.addRow('Atlas Y',self.edit_y)
         self.type_label=W.QLabel('Type / contents')
         form.addRow(self.type_label,self.edit_type)
         form.addRow('Trigger X',self.edit_trigger)
-        form.addRow('Event byte 7',self.edit_param)
+        self.param_label=W.QLabel('Event byte 7')
+        form.addRow(self.param_label,self.edit_param)
+        self.edit_type.valueChanged.connect(self._update_event_parameter)
         iv.addWidget(fields)
         self.apply_button=W.QPushButton('Apply record changes')
         self.apply_button.clicked.connect(self.apply_record)
@@ -471,6 +476,11 @@ class LevelPanel(W.QWidget):
             line.setPen(G.QPen(G.QColor('#EF6D70'),1,C.Qt.PenStyle.DashLine))
             line.setZValue(-1)
             line.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+        if self.tool=='Event' and self.event_box.currentData() in STAIRCASE_IDS:
+            for left,top in staircase_steps(snapx,snapy,self.event_box.currentData(),0x60):
+                rect=W.QGraphicsRectItem(left-self.ghost.pos().x(),top-self.ghost.pos().y(),16,16,self.ghost)
+                rect.setPen(G.QPen(G.QColor(color),1.5))
+                rect.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
         if sprite_info is not None and self.tool in ('Enemy','Egg','Event'):
             rect=W.QGraphicsRectItem(self.ghost.boundingRect(),self.ghost)
             rect.setPen(G.QPen(G.QColor(color),1.6))
@@ -942,6 +952,8 @@ class LevelPanel(W.QWidget):
         brush_enemy=G.QColor('#EFD18B')
         red=G.QColor('#EF6D70')
         terrain_eggs=self._terrain_eggs
+        warp_pipes=warp_pipe_entrances(model) if any(
+            r.category=='Warp exit' for r in records) else {}
         for rec in records:
             x=rec.x;y=rec.y
             if rec.category=='Egg':
@@ -1041,6 +1053,11 @@ class LevelPanel(W.QWidget):
                         line.setZValue(13)
                         line.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
                         line.setData(1,('record',rec.category,rec.ordinal))
+                for left,top in staircase_steps(x,y,rec.type_id,rec.raw[7]):
+                    step=scene.addRect(left,top,16,16,G.QPen(event_colour,1.5),
+                                       G.QBrush(G.QColor(0,0,0,1)))
+                    step.setZValue(15)
+                    self._attach(step,rec)
                 box=scene.addRect(x,y,16,16,G.QPen(event_colour,1.5),
                      G.QBrush(G.QColor(10,35,35,65 if s else 180)))
                 box.setZValue(15)
@@ -1054,10 +1071,15 @@ class LevelPanel(W.QWidget):
                                   G.QBrush(G.QColor(0,0,0,1)))
                 box.setZValue(20);self._attach(box,rec)
             elif rec.category=='Warp exit':
-                pen=G.QPen(G.QColor('#BDB1F5'),2)
+                chosen=self.selected is not None and (self.selected.category,self.selected.ordinal)==(rec.category,rec.ordinal)
+                pen=self._warp_pen(chosen)
                 l=scene.addLine(x,0,x,672,pen)
                 l.setZValue(10);self._attach(l,rec)
-                t=scene_text(scene,x+3,8,f'Exit {rec.name.split("→")[-1]}',color='#CFC6FC',size=8)
+                for top in warp_pipes.get(x,()):
+                    box=scene.addRect(x,top,32,16,pen,
+                                      G.QBrush(G.QColor(0,0,0,1)))
+                    box.setZValue(15);self._attach(box,rec)
+                t=scene_text(scene,x+3,8,f'Exit {rec.name.split("→")[-1]}',color=WARP_SELECTED_COLOUR if chosen else WARP_TEXT_COLOUR,size=8)
                 self._attach(t,rec)
             elif rec.category=='Fox spawn' and y is not None:
                 s=self._sprite(rom,'fox',None)
@@ -1144,6 +1166,9 @@ class LevelPanel(W.QWidget):
             rom=self.host.document.build_rom()
             return any(left<=x<left+pix.width() and top<=y<top+pix.height()
                        for pix,left,top in self._boss_art(rom,rec.x,rec.y,rec.type_id))
+        if rec.category=='Event' and rec.type_id in STAIRCASE_IDS:
+            return any(left<=x<left+16 and top<=y<top+16
+                       for left,top in staircase_steps(rec.x,rec.y,rec.type_id,rec.raw[7]))
         category='enemy' if rec.category=='Enemy' else 'event'
         if category=='event' and (rec.type_id not in LEVEL_ART_EVENTS or
                                   not self.appearance_enabled('event_sprites')):
@@ -1204,6 +1229,12 @@ class LevelPanel(W.QWidget):
                 art.setZValue(1000)
                 art.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
                 preview.append((art,dx,dy))
+        if kind=='event':
+            for dx,dy in staircase_steps(0,0,rec.type_id,rec.raw[7]):
+                step=scene.addRect(0,0,16,16,G.QPen(G.QColor(border_colour),1.5))
+                step.setZValue(1001)
+                step.setAcceptedMouseButtons(C.Qt.MouseButton.NoButton)
+                preview.append((step,dx,dy))
         if kind=='fox' and sprite:
             pix,recipe=sprite
             border_rect=(-recipe['anchor_x'],-recipe['anchor_y'],
@@ -1348,6 +1379,17 @@ class LevelPanel(W.QWidget):
             return True
         return super().eventFilter(watched,event)
 
+    def _update_event_parameter(self):
+        staircase=(self.selected is not None and self.selected.category=='Event'
+                   and self.edit_type.value() in STAIRCASE_IDS)
+        self.param_label.setText('Staircase length' if staircase else 'Event byte 7')
+        self.edit_param.set_staircase(staircase)
+
+    @staticmethod
+    def _warp_pen(chosen):
+        return G.QPen(G.QColor(WARP_SELECTED_COLOUR if chosen else WARP_BORDER_COLOUR),
+                      2.5 if chosen else 2.0)
+
     def select_record(self,rec):
         self.selected=rec
         if rec is None:
@@ -1373,6 +1415,15 @@ class LevelPanel(W.QWidget):
         # outline. The latter is tagged in data(1), since it must not capture
         # clicks. Reapply *normal* pens to every non-selected event as well.
         for it in self.canvas.scene().items():
+            if isinstance(it,(W.QGraphicsRectItem,W.QGraphicsLineItem,W.QGraphicsSimpleTextItem)):
+                tag=it.data(0)
+                if isinstance(tag,tuple) and tag[:2]==('record','Warp exit'):
+                    chosen=rec is not None and tag[1:]==(rec.category,rec.ordinal)
+                    if isinstance(it,W.QGraphicsSimpleTextItem):
+                        it.setBrush(G.QBrush(G.QColor(WARP_SELECTED_COLOUR if chosen else WARP_TEXT_COLOUR)))
+                    else:
+                        it.setPen(self._warp_pen(chosen))
+                    continue
             if not isinstance(it,W.QGraphicsRectItem):
                 continue
             parent=it.parentItem()
@@ -1420,7 +1471,11 @@ class LevelPanel(W.QWidget):
             self.edit_y.setValue(rec.y or 0)
             self.edit_type.setValue(rec.type_id)
             self.edit_trigger.setValue(rec.trigger_x or 0)
-            self.edit_param.setValue(rec.raw[7] if rec.category=='Event' else 0)
+            self._update_event_parameter()
+            value=rec.raw[7] if rec.category=='Event' else 0
+            self.edit_param.setValue(value & 0xF0 if self.edit_param.staircase else value)
+        else:
+            self._update_event_parameter()
 
     def apply_record(self):
         if not self.selected:return
