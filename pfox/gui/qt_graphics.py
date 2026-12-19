@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from PIL import Image
 from PyQt6 import QtGui
-from pfox.rom.sprite_recipes import SpriteTiles, validate_recipe
+from pfox.rom.sprite_recipes import SpriteTiles, validate_recipe, character_preview_recipe
 from pfox.support.event_artwork import event_preview_image
 
 
@@ -50,10 +50,10 @@ class ObjectSprites:
         return next((self.recipes[k] for k in keys if k in self.recipes),None)
 
     def sprite(self,rom:bytes,kind:str,ident:int|None=None,*,palette_icon=False)->tuple[QtGui.QPixmap,dict]|None:
-        recipe=self.recipe(kind,ident)
+        recipe=character_preview_recipe(rom,self.recipes,kind,ident,self.recipe(kind,ident))
         if recipe is None or not recipe['pieces']:
             return None
-        key=(kind,ident,palette_icon)
+        key=(kind,ident,palette_icon,recipe['graphics_source'])
         if key not in self._cache:
             image=self._compose(rom,recipe)
             if kind=='event':
@@ -67,7 +67,7 @@ class ObjectSprites:
         Use the same ROM-recovered patterns and recipes as the live editor;
         the QPixmap cache must not be screenshotted or scaled for this purpose.
         """
-        recipe=self.recipe(kind,ident)
+        recipe=character_preview_recipe(rom,self.recipes,kind,ident,self.recipe(kind,ident))
         if recipe is None or not recipe['pieces']:
             return None
         return self._compose(rom,recipe),recipe

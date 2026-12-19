@@ -35,8 +35,8 @@ Use the virtual environment's Python executable instead of `python` if you haven
 - **Structure editing:** browse and paint the shared Screens, Halfscreens, Quarterscreens, Strips, Metatiles and 8×8 tiles belonging to the game's three terrain banks. Editing a shared definition changes every occurrence of it in that bank.
 - **Navigation and previews:** structure history with Back/Forward, selectable tilesheets and ROM-derived pixel-art previews.
 - **Levels screen palette:** resize the Screens section by dragging its divider, zoom its thumbnails independently, or double-click a screen thumbnail to edit its definition in Structures. Screen palette size and zoom are remembered across launches. The starting thumbnail zoom is 160%; Structures definition thumbnails start at 140% (100% for Metatiles/VDP tiles), while the child palette defaults to 100% when displaying Metatiles or VDP tiles.
-- **Preferences → Appearance:** show/hide screen boundaries, event artwork and trigger lines, or display egg-content guide lines only for aligned eggs. These display options are saved and do not affect screenshot exports.
-- **Void destination rules:** edit the global thresholds and destination offset.
+- **Preferences → Appearance:** show/hide screen boundaries, event artwork and trigger lines, or display egg-content guide lines only for aligned eggs and unassigned contents. These display options are saved and do not affect screenshot exports, except for the separate, enabled-by-default void destination text option.
+- **Engine patches and void rules:** Customise starting conditions, disable or modify various gameplay mechanics, and configure void destinations using either the original threshold system or direct level-to-level mapping.
 - **Export:** save edited ROMs or generate native-resolution PNGs. 
 
 ### Main controls
@@ -63,15 +63,15 @@ Use the virtual environment's Python executable instead of `python` if you haven
 
 **Screens and structures.** Screen and substructure IDs are the game's original bank-local, 8-bit references. Structure changes are shared, not independent copies. The bank selector maps Bank 5 to worlds 1–2, Bank 6 to worlds 3, 4 and 6, and Bank 7 to worlds 5, 7 and warp layouts.
 
-**Egg content and voids.** Egg editing changes the contents assigned to an egg column. A void entrance is created from **two horizontally adjacent special metatiles `$19`** in Structures.
+**Egg content and voids.** Egg editing changes the contents assigned to an egg column. A void entrance is created from **two horizontally adjacent special metatiles `$19`**, or **metatile $87 and $88** for pre-opened voids, in Structures.
 
 **Fox spawn.** The initial horizontal position and within-band Y offset remain fixed by the original engine. Only the existing per-level Y-band selector ($01, $02 or $03) is edited; warp layouts retain their distinct near-top offset. No engine routines are modified.
 
-**Events and bosses.** Certain enemy/event placements have game-engine restrictions. **Custom boss placment is working but experimental.** 
+**Events and bosses.** Certain enemy/event placements have game-engine restrictions. Bosses can be moved and placed but are also subject to positioning restrictions.
 
 **ROM data.** ROM edits operate within the game's existing data structures where possible. Some object-list edits may relocate or repack records within known available ROM space, with confirmation. See **Data allocation** in the editor for the technical details.
 
-**Graphics.** Game graphics are read-only. Sprite previews come from the user-provided ROM and the included `object_sprites.json` recipes; some objects have no identified sprite artwork. This is not a sprite or tileset graphics editor.
+**Graphics.** Game graphics are read-only. Sprite previews come from the user-provided ROM and the included `object_sprites.json` recipes. This is not a sprite or tileset graphics editor.
 
 ### Level screenshot export
 
@@ -88,4 +88,3 @@ python -m pip install pytest
 python -m pytest -q
 ```
 Use your environment's Python path in place of `python` if necessary. Some integration tests need a ROM supplied through the `PSYCHO_FOX_ROM` environment variable. 
-

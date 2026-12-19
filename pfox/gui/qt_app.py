@@ -14,7 +14,7 @@ from pfox.rom.level_screenshot import compose_level_screenshot
 from pfox.support.appearance_preferences import APPEARANCE_DEFAULTS, APPEARANCE_LABELS
 
 APP_DIR=Path(__file__).resolve().parents[2]
-APP_VERSION='1.1.1'
+APP_VERSION='1.2.0'
 REPOSITORY_URL='https://github.com/xmanekii/pfoxedit/'
 TUTORIAL_URL='https://manekii.net/psychofox'
 
@@ -30,7 +30,8 @@ def application_icon():
 
 from pfox.gui.ui_levels import LevelPanel
 from pfox.gui.ui_structures import StructuresPanel
-from pfox.gui.ui_data import GameDataPanel, AllocationPanel
+from pfox.gui.ui_data import AllocationPanel
+from pfox.gui.ui_patches import PatchesPanel
 
 class MainWindow(W.QMainWindow):
     def __init__(self,rom_path:Path):
@@ -56,10 +57,11 @@ class MainWindow(W.QMainWindow):
         self.setCentralWidget(self.tabs)
         self.level_panel=LevelPanel(self)
         self.structures_panel=StructuresPanel(self)
-        self.game_data_panel=GameDataPanel(self)
         self.tabs.addTab(self.level_panel,'Levels')
         self.tabs.addTab(self.structures_panel,'Structures')
-        self.tabs.addTab(self.game_data_panel,'Void rules')
+        self.patches_panel=PatchesPanel(self)
+        self.game_data_panel=self.patches_panel.void_rules
+        self.tabs.addTab(self.patches_panel,'Patches')
         self.allocation_panel=AllocationPanel(self)
         self.tabs.addTab(self.allocation_panel,'Data allocation')
         self.level_shortcut=G.QShortcut(G.QKeySequence('Alt+A'),self)
@@ -138,7 +140,7 @@ class MainWindow(W.QMainWindow):
         self.sprites.clear()
         self.level_panel.level_box.setCurrentIndex(0)
         self.level_panel.refresh_palettes()
-        self.game_data_panel.reload()
+        self.patches_panel.reload()
         self.allocation_panel.reload()
         self.changed()
         self.structures_panel.reset_history()
@@ -212,7 +214,8 @@ class MainWindow(W.QMainWindow):
             model=self.document.view(level)
             image=compose_level_screenshot(
                 model,level,rom,
-                lambda kind,ident:self.sprites.sprite_image(rom,kind,ident))
+                lambda kind,ident:self.sprites.sprite_image(rom,kind,ident),
+                show_void_destination_text=self.appearance['void_destination_text'])
             image.save(path,format='PNG')
         except (OSError,ValueError,IndexError,RuntimeError) as exc:
             W.QMessageBox.critical(self,'Screenshot export failed',str(exc))
@@ -242,6 +245,9 @@ class MainWindow(W.QMainWindow):
                 self._renderer_revision=self.document.revision
             else:
                 self._renderer_revision=-1
+        if edit is None or (edit_kind=='set_patch' and edit[1][0]=='character'):
+            self.level_panel.refresh_palettes()
+            self.level_panel._update_draw_preview()
         self.level_panel.select_record(None)
         if self.tabs.currentWidget() is not self.level_panel:
             self.level_panel._needs_render=True
@@ -258,8 +264,8 @@ class MainWindow(W.QMainWindow):
             self.level_panel.render()
         if refresh_structure and self.tabs.currentWidget()==self.structures_panel:
             self.structures_panel.refresh_current()
-        if hasattr(self,'game_data_panel') and self.tabs.currentWidget()==self.game_data_panel:
-            self.game_data_panel.reload()
+        if hasattr(self,'patches_panel') and self.tabs.currentWidget()==self.patches_panel:
+            self.patches_panel.reload(reload_void=edit is None or edit[0]!='set_patch')
         if hasattr(self,'allocation_panel') and self.tabs.currentWidget()==self.allocation_panel:
             self.allocation_panel.reload()
         self.refresh_status()
@@ -272,8 +278,8 @@ class MainWindow(W.QMainWindow):
         if idx==0 and self.document and self.level_panel._needs_render:
             self.level_panel.render()
         elif idx==1 and self.document:self.structures_panel.refresh_current()
-        elif idx==2 and self.document:self.game_data_panel.reload()
-        elif idx==3 and self.document:self.allocation_panel.reload()
+        elif self.document and self.tabs.currentWidget()==self.patches_panel:self.patches_panel.reload()
+        elif self.document and self.tabs.currentWidget()==self.allocation_panel:self.allocation_panel.reload()
 
     def undo(self):
         if self.document and self.document.undo():self.changed()
@@ -334,7 +340,8 @@ class MainWindow(W.QMainWindow):
             return
         self.appearance[key]=value
         self.settings.setValue('appearance/'+key,value)
-        self.level_panel.apply_appearance(key)
+        if key!='void_destination_text':
+            self.level_panel.apply_appearance(key)
 
     def create_appearance_dialog(self):
         """Build the dialog; checkbox changes take effect immediately."""

@@ -10,7 +10,7 @@ def movable_record(category: str) -> bool:
 
 
 def drag_position(pointer_x: float, pointer_y: float, pointer_offset: tuple[float,float],
-                  stage_limit_x: int, *, boss_type: int | None = None) -> tuple[int,int] | None:
+                  stage_limit_x: int, *, boss_type: int | None = None, event_type: int | None = None) -> tuple[int,int] | None:
     """Preserve the pointer's grab offset and snap to game placement cells.
 
     Return None for a drop beyond playable terrain. Callers must leave the ROM
@@ -20,7 +20,7 @@ def drag_position(pointer_x: float, pointer_y: float, pointer_offset: tuple[floa
     if boss_type is not None:
         x, y = snap_boss_marker(x, y, boss_type)
     else:
-        x, y = snap_for_tool('Event', x, y)
+        x, y = snap_for_tool('Event', x, y, event_type=event_type)
     if not (0 <= x < stage_limit_x and 0 <= y < 672):
         return None
     return x,y

@@ -202,3 +202,100 @@ def test_piston_pairs_are_drawn_at_both_level_editor_positions_in_png():
         for x,y in expected:
             assert pic.getpixel((x+4,y+4))==(180,70,210)
         assert pic.getpixel((128+dx//2,130))==(9,21,33)
+
+
+def test_round_number_tiles_follow_level_and_spawn_band():
+    from pfox.support.fox_spawn import SPAWN_BAND_TABLE
+
+    class RoundLevel(DummyLevel):
+        def __init__(self):
+            self.descriptors = [S(guard_start=2)] * 29
+            self.calls = []
+
+        def get_screen(self, desc, section, band):
+            assert section == 0
+            return S(words=[[0x091B] * 32 for _ in range(28)])
+
+        def pattern(self, word):
+            self.calls.append(word)
+            return Image.new('RGB', (8, 8), (word & 255, word >> 8, 99))
+
+    rom = bytearray(SPAWN_BAND_TABLE + 29)
+    for level in range(29):
+        for band in (1, 2, 3):
+            rom[SPAWN_BAND_TABLE + level] = band
+            model = RoundLevel()
+            pic = compose_level_screenshot(model, level, rom, lookup,
+                records=[], terrain_eggs={}, terrain_voids=())
+            y = (band - 1) * 224 + 152
+            if level >= 0x15:
+                assert model.calls == []
+                assert pic.getpixel((64, y)) == (9, 21, 33)
+                continue
+            assert model.calls == [0x110 + level // 3, 0x917 + level % 3]
+            assert pic.getpixel((64, y)) == (0x10 + level // 3, 1, 99)
+            assert pic.getpixel((79, y + 7)) == (0x17 + level % 3, 9, 99)
+            for xy in ((63, y), (80, y), (64, y - 1), (64, y + 8)):
+                assert pic.getpixel(xy) == (9, 21, 33)
+
+
+def test_disabled_round_number_leaves_background():
+    from pfox.support.fox_spawn import SPAWN_BAND_TABLE
+    rom = bytearray(SPAWN_BAND_TABLE + 29)
+    rom[SPAWN_BAND_TABLE] = 1
+    rom[0x41AE] = 0xC9
+    pic = compose_level_screenshot(DummyLevel(), 0, rom, lookup,
+        records=[], terrain_eggs={}, terrain_voids=())
+    assert pic.getpixel((64, 152)) == (9, 21, 33)
+
+
+def test_preopened_void_outline_preserves_native_artwork():
+    from pfox.support.void_geometry import VOID_RED
+    pic=compose_level_screenshot(DummyLevel(),0,b'',lambda *args:None,
+        records=[],terrain_eggs={},terrain_voids=((16,32),(32,32)),
+        terrain_preopened_voids=((64,32),))
+    assert pic.getpixel((16,32))==VOID_PURPLE
+    assert pic.getpixel((64,32))==VOID_RED
+    assert pic.getpixel((95,47))==VOID_RED
+    assert pic.getpixel((79,40))==pic.getpixel((80,40))==(9,21,33)
+
+
+def test_stealth_enemies_have_brown_outline_only():
+    from pfox.rom.level_screenshot import STEALTH_BROWN
+    def art(kind, ident):
+        return Image.new('RGBA',(16,24),(20,220,30,255)), {'anchor_x':8,'anchor_y':8}
+    pic=compose_level_screenshot(DummyLevel(),0,b'',art,
+        records=[record('Enemy',x,50,i) for x,i in ((40,5),(80,6),(120,4))],terrain_eggs={})
+    for x in (40,80):
+        assert pic.getpixel((x-8,42))==STEALTH_BROWN
+        assert pic.getpixel((x+7,65))==STEALTH_BROWN
+        assert pic.getpixel((x,50))==(20,220,30)
+    assert pic.getpixel((112,42))==(20,220,30)
+
+
+def test_void_destination_pixel_labels_both_modes_and_toggle():
+    from pfox.rom.warp_logic import (CODE_START,CODE_END,ORIGINAL_CODE,
+        DIRECT_CODE,THRESHOLD_OFFSET,DEFAULT_THRESHOLDS)
+    from pfox.support.void_geometry import VOID_RED
+    rom=bytearray(0x40000)
+    rom[CODE_START:CODE_END]=ORIGINAL_CODE
+    rom[CODE_END:THRESHOLD_OFFSET]=bytes.fromhex('3220C0 3E0C 320EC0 AF 32DAC1 C9')
+    rom[THRESHOLD_OFFSET:THRESHOLD_OFFSET+7]=bytes(DEFAULT_THRESHOLDS)
+    kwargs=dict(records=[],terrain_eggs={},terrain_voids=((32,32),(48,32)),
+                terrain_preopened_voids=((96,32),))
+    def render(enabled=True):
+        return compose_level_screenshot(DummyLevel(),0,rom,lookup,
+            show_void_destination_text=enabled,**kwargs)
+    # Avoid unrelated round-number drawing in the dummy model.
+    rom[0x41AE]=0xC9
+    warp=render()
+    off=render(False)
+    for x,color in ((32,VOID_PURPLE),(96,VOID_RED)):
+        assert color in set(warp.crop((x,25,x+32,31)).getdata())
+        assert color not in set(off.crop((x,25,x+32,31)).getdata())
+        assert warp.getpixel((x,32))==off.getpixel((x,32))==color
+    rom[CODE_START:CODE_END]=DIRECT_CODE
+    rom[THRESHOLD_OFFSET:THRESHOLD_OFFSET+29]=bytes([10]*29)
+    direct=render()
+    assert direct.crop((32,25,64,31)).tobytes()!=warp.crop((32,25,64,31)).tobytes()
+    assert direct.crop((32,32,64,48)).tobytes()==warp.crop((32,32,64,48)).tobytes()

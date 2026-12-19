@@ -21,7 +21,7 @@ def test_editor_window_and_structure_navigation():
     assert w.tabs.count()==4
     assert w.tabs.tabText(0)=='Levels'
     assert w.tabs.tabText(1)=='Structures'
-    assert w.tabs.tabText(2)=='Void rules'
+    assert w.tabs.tabText(2)=='Patches'
     assert w.tabs.tabText(3)=='Data allocation'
     w.tabs.setCurrentIndex(1)
     bank=w.structures_panel.bank_panels[0]
@@ -122,7 +122,7 @@ def test_allocations_and_void_palette_smoke():
     use_theme(app)
     w=MainWindow(ROM)
     assert not hasattr(w.level_panel,'void_box')
-    w.tabs.setCurrentIndex(3)
+    w.tabs.setCurrentWidget(w.allocation_panel)
     table=w.allocation_panel.list_table
     assert table.rowCount()==21
     w.allocation_panel.kind_filter.setCurrentIndex(3)
@@ -138,4 +138,40 @@ def test_allocations_and_void_palette_smoke():
     assert pixmap_items
     assert any(item.pixmap().toImage().pixelColor(0,0).name().lower()=='#b76bfa'
                for item in pixmap_items)
+    w.close()
+
+
+def test_patch_controls_follow_document_and_undo():
+    app=QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w=MainWindow(ROM)
+    panel=w.patches_panel
+    w.tabs.setCurrentWidget(panel)
+    box=panel.controls['infinite_lives']
+    original=box.isChecked()
+    box.setChecked(not original)
+    assert w.document.patch_value('infinite_lives') == (not original)
+    w.undo()
+    assert box.isChecked() == original
+    w.redo()
+    assert box.isChecked() != original
+    w.undo()
+    w.close()
+
+
+def test_embedded_void_rules_and_warp_start():
+    app=QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w=MainWindow(ROM)
+    panel=w.patches_panel
+    w.tabs.setCurrentWidget(panel)
+    assert panel.isAncestorOf(w.game_data_panel)
+    assert w.game_data_panel.preview.parentWidget().title()=='Void rules'
+    box=panel.controls['start_level']
+    assert box.count()==29
+    assert box.itemText(0x15)=='[$15] Warp 1'
+    assert box.itemText(0x1c)=='[$1C] Warp 8'
+    w.game_data_panel.offset.setValue(0x16)
+    box.setCurrentIndex(0x1c)
+    assert w.document.patch_value('start_level')==0x1c
+    assert w.game_data_panel.offset.value()==0x16
+    w.undo()
     w.close()

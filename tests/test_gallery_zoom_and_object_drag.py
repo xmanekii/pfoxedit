@@ -128,3 +128,9 @@ def test_compact_strips_and_new_default_screen_size():
     cw,ch=thumbnail_cell_size(iw,ih)
     assert 3*cw+2*2 < 400
     assert MIN_ZOOM <= 100 < 140 < 160 <= MAX_ZOOM
+
+
+def test_piston_drag_preserves_half_metatile_snap():
+    for ident in (0x40, 0x42, 0x46):
+        assert drag_position(39, 221, (3, 3), 1024, event_type=ident) == (32, 216)
+    assert drag_position(39, 221, (3, 3), 1024, event_type=0x20) == (32, 208)

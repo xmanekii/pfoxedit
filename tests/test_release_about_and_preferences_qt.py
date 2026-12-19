@@ -18,7 +18,7 @@ def test_about_window_and_icon(tmp_path):
     rom.write_bytes(synthetic_rom())
     window=MainWindow(rom)
     try:
-        assert APP_VERSION=='1.0.1'
+        assert APP_VERSION=='1.2.0'
         assert window.windowTitle()=='pfoxedit'
         about_actions=[action.text() for action in window.menuBar().actions()[-1].menu().actions()]
         assert 'About' in about_actions
@@ -27,7 +27,7 @@ def test_about_window_and_icon(tmp_path):
         dialog=window.create_about_dialog()
         try:
             label_text='\n'.join(x.text() for x in dialog.findChildren(W.QLabel))
-            assert '1.0.1' in label_text
+            assert '1.2.0' in label_text
             assert 'manekii' in label_text
             assert 'pfoxedit' in label_text
             assert dialog.windowTitle()=='About'

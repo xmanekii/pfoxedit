@@ -32,7 +32,7 @@ def test_individual_void_tiles_have_complete_outlines_and_centre_labels():
 
 def test_undefined_destinations_require_explicit_validator_opt_in():
     thresholds=(1,2,4,5,8,11,16)
-    assert undefined_destinations(thresholds,0x16)==tuple((n,0x1D) for n in range(16,21))
+    assert undefined_destinations(thresholds,0x16)==tuple((n,0x1D) for n in range(16,29))
     with pytest.raises(WarpLogicError,match='undefined level'):
         validate_settings(thresholds,0x16)
     assert validate_settings(thresholds,0x16,allow_undefined=True)==(thresholds,0x16)
@@ -46,6 +46,7 @@ def test_unsafe_void_rules_survive_undo_redo_and_rom_roundtrip(tmp_path):
     # signature needed for editing the rule parameters in this unit test.
     for address,signature in _SIGNATURES:
         fixture[address:address+len(signature)]=signature
+    fixture[0x2CA60]=7
     fixture[THRESHOLD_OFFSET:THRESHOLD_OFFSET+7]=bytes((1,2,4,5,8,11,16))
     fixture[BASE_IMMEDIATE_OFFSET]=0x15
     doc=EditorDocument(bytes(fixture))
@@ -98,3 +99,21 @@ def test_level_void_cells_include_end_and_span_section_boundaries():
     assert level_void_cells(model,0)==((240,0),(256,0))
     assert valid_void_pairs(level_void_cells(model,0))==((240,0),)
     assert level_void_cells(model,0x15)==()
+
+
+def test_preopened_pairs_require_order_but_not_isolation():
+    from types import SimpleNamespace as S
+    from pfox.support.void_geometry import level_preopened_void_pairs
+    class Model:
+        descriptors=[S(guard_start=2)]*29
+        def get_screen(self,desc,section,band):
+            meta=[[0]*16 for _ in range(14)]
+            if band==0 and section==0:
+                meta[0][:8]=[0x87,0x88,0x87,0x88,0x88,0x87,0,0x19]
+                meta[1][:2]=[0x87,0x88]
+                meta[0][15]=0x87
+            if band==0 and section==1:
+                meta[0][0]=0x88
+            return S(meta=meta)
+    for level in (0,0x15):
+        assert level_preopened_void_pairs(Model(),level)==((0,0),(32,0),(240,0),(0,16))

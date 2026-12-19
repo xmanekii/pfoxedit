@@ -34,7 +34,7 @@ def test_help_guard_egg_palette_escape_and_scroll_cursor(tmp_path):
         with patch.object(w,'create_about_dialog') as dialog:
             help_actions[0].trigger()
             dialog.return_value.exec.assert_called_once()
-        assert w.tabs.tabText(2)=='Void rules'
+        assert w.tabs.tabText(2)=='Patches'
         p=w.level_panel
         assert 'Egg content' in [group.title() for group in p.findChildren(W.QGroupBox)]
         desc=p.current_model.descriptors[p.level]

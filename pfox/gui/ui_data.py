@@ -6,11 +6,11 @@ from PyQt6 import QtWidgets as W, QtGui as G, QtCore as C
 from pfox.rom.editor_core import EditError, REPACK_REGIONS
 from pfox.rom.structure import LEVELS
 from pfox.rom.warp_logic import (validate_settings, format_ranges, format_ranges_aligned,
-                                undefined_destinations, WarpLogicError)
+                                undefined_destinations, WarpLogicError, MAX_THRESHOLDS, DEFAULT_THRESHOLDS)
 
 
 
-from pfox.gui.ui_widgets import hex_spin, qlabel, section_label
+from pfox.gui.ui_widgets import CompactFlowLayout, hex_spin, qlabel, section_label
 
 class GameDataPanel(W.QWidget):
     """ROM-backed rules for selecting each level's void destination."""
@@ -19,83 +19,191 @@ class GameDataPanel(W.QWidget):
         self.host=host
         self._loading=False
         layout=W.QVBoxLayout(self)
-        layout.setContentsMargins(18,16,18,16)
-        layout.setSpacing(12)
-
-        entrance=qlabel('The void entrance consists of two horizontally adjacent '
-                        'void tiles (metatile $19).')
-        entrance.setWordWrap(True)
-        layout.addWidget(entrance)
+        layout.setContentsMargins(0,0,0,0)
+        group=W.QGroupBox('Void rules')
+        group_layout=W.QVBoxLayout(group)
+        layout.addWidget(group)
+        self.mode=W.QComboBox()
+        self.mode.addItems(['Threshold-based mapping (original)', 'Direct level mapping'])
+        group_layout.addWidget(self.mode)
+        self.mode.currentIndexChanged.connect(self.change_mode)
+        self.threshold_panel=W.QWidget()
+        group_layout.addWidget(self.threshold_panel)
+        group_layout=W.QVBoxLayout(self.threshold_panel)
+        group_layout.setContentsMargins(0,0,0,0)
         explanation=qlabel('The void destination is calculated by counting how many '
                            'thresholds the <b>current level index</b> meets, '
                            'then adding this to the <b>destination offset</b>.')
         explanation.setWordWrap(True)
-        layout.addWidget(explanation)
+        group_layout.addWidget(explanation)
 
-        # The destination offset is a separate parameter, not a threshold.
-        group=W.QGroupBox('Void thresholds')
-        group_layout=W.QVBoxLayout(group)
-        group_layout.setSpacing(12)
-        grid=W.QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(5)
-        self.threshold_boxes=[]
-        for i in range(7):
-            box=hex_spin(0,0xFF)
-            box.setToolTip('First level index entering the next void destination group. '
-                           'Thresholds must be sorted; repeated values are allowed.')
-            col=i if i<4 else i-4
-            row=0 if i<4 else 2
-            grid.addWidget(qlabel(f'Threshold {i+1}'),row,col)
-            grid.addWidget(box,row+1,col)
-            box.valueChanged.connect(self._recompute)
-            self.threshold_boxes.append(box)
-        group_layout.addLayout(grid)
-        offset_row=W.QHBoxLayout()
-        offset_row.addWidget(qlabel('Destination offset'))
+        self.grid=CompactFlowLayout()
         self.offset=hex_spin(0,0xFF,0x15)
-        self.offset.valueChanged.connect(self._recompute)
-        offset_row.addWidget(self.offset)
-        offset_row.addStretch(1)
-        group_layout.addLayout(offset_row)
-        layout.addWidget(group)
+        self.threshold_boxes=[]
+        self.cell_width=max(75,qlabel('Destination offset').sizeHint().width())
+        self._add_cell('Destination offset',self.offset)
+        for value in DEFAULT_THRESHOLDS:
+            self._append_threshold(value)
+        group_layout.addLayout(self.grid)
 
         actions=W.QHBoxLayout()
+        self.add_button=W.QPushButton('Add threshold')
+        self.remove_button=W.QPushButton('Remove threshold')
+        self.add_button.clicked.connect(self.add_threshold)
+        self.remove_button.clicked.connect(self.remove_threshold)
+        actions.addWidget(self.add_button)
+        actions.addWidget(self.remove_button)
         self.reset_button=W.QPushButton('Reload current values')
         self.reset_button.clicked.connect(self.reload)
         self.write_button=W.QPushButton('Apply void rules')
         self.write_button.clicked.connect(self.write)
-        for button in (self.reset_button,self.write_button):
+        for button in (self.add_button,self.remove_button,self.reset_button,self.write_button):
             button.setFixedHeight(34)
         actions.addWidget(self.reset_button)
         actions.addWidget(self.write_button)
         actions.addStretch(1)
-        layout.addLayout(actions)
+        group_layout.addLayout(actions)
 
         self.preview=W.QLabel()
         self.preview.setObjectName('warp_destinations_preview')
         self.preview.setTextInteractionFlags(C.Qt.TextInteractionFlag.TextSelectableByMouse)
         self.preview.setAlignment(C.Qt.AlignmentFlag.AlignTop|C.Qt.AlignmentFlag.AlignLeft)
-        self.preview.setFont(G.QFont('DejaVu Sans Mono',11))
+        font=G.QFont(self.preview.font())
+        font.setFamily('DejaVu Sans Mono')
+        self.preview.setFont(font)
         self.preview.setSizePolicy(W.QSizePolicy.Policy.Preferred,W.QSizePolicy.Policy.Fixed)
         self.preview.setMargin(10)
         self.preview.setStyleSheet('border: 1px solid palette(mid); border-radius: 4px; '
                                    'background: palette(base);')
         # A label expands only to the height of the destination summary.
-        layout.addWidget(self.preview)
+        group_layout.addWidget(self.preview)
         self.message=qlabel('')
         self.message.setWordWrap(True)
         self.message.setVisible(False)
-        layout.addWidget(self.message)
-        layout.addStretch(1)
+        group_layout.addWidget(self.message)
+        self.direct_panel=W.QWidget()
+        group.layout().addWidget(self.direct_panel)
+        direct_layout=W.QVBoxLayout(self.direct_panel)
+        direct_layout.setContentsMargins(0,0,0,0)
+        flow=CompactFlowLayout()
+        direct_layout.addLayout(flow)
+        self.direct_boxes=[]
+        for name,index in LEVELS:
+            cell=W.QWidget()
+            layout=W.QVBoxLayout(cell)
+            layout.setContentsMargins(0,0,0,0)
+            layout.addWidget(qlabel(f'[${index:02X}] {name.split(" [",1)[0]}'))
+            box=W.QComboBox()
+            for target_name,target in LEVELS:
+                box.addItem(f'[${target:02X}] {target_name.split(" [",1)[0]}',target)
+            layout.addWidget(box)
+            cell.setFixedWidth(max(130,box.sizeHint().width()))
+            flow.addWidget(cell)
+            self.direct_boxes.append(box)
+        actions=W.QHBoxLayout()
+        reload_button=W.QPushButton('Reload current values')
+        reload_button.clicked.connect(self.reload)
+        apply_button=W.QPushButton('Apply void rules')
+        apply_button.clicked.connect(self.write_direct)
+        actions.addWidget(reload_button)
+        actions.addWidget(apply_button)
+        actions.addStretch()
+        direct_layout.addLayout(actions)
+        self.direct_panel.hide()
+        self.mode.setEnabled(False)
         self._recompute()
 
+    def change_mode(self,index):
+        if self._loading or self.host.document is None:return
+        message=('Reverting this change will cause void rules to be reset to default. Continue?'
+                 if index else 'This will reset void rules to default. Continue?')
+        if W.QMessageBox.question(self,'Change void mapping mode',message,
+                W.QMessageBox.StandardButton.Yes|W.QMessageBox.StandardButton.No,
+                W.QMessageBox.StandardButton.No)==W.QMessageBox.StandardButton.Yes:
+            try:
+                self.host.document.set_void_mode('direct' if index else 'threshold')
+                self.host.changed()
+            except EditError as exc:
+                W.QMessageBox.warning(self,'Cannot change void rules',str(exc))
+        self.reload()
+
+    def write_direct(self):
+        targets=tuple(box.currentData() for box in self.direct_boxes)
+        if targets==self.host.document.void_destinations():return
+        message=('Some destinations are undefined and may cause glitchy behaviour. Continue?'
+                 if any(t>28 for t in targets) else 'Apply direct void destinations? (Undo is available.)')
+        if W.QMessageBox.question(self,'Confirm void rules edit',message,
+                W.QMessageBox.StandardButton.Yes|W.QMessageBox.StandardButton.No,
+                W.QMessageBox.StandardButton.No)!=W.QMessageBox.StandardButton.Yes:return
+        try:
+            self.host.document.update_direct_void_mapping(targets)
+            self.host.changed()
+        except EditError as exc:
+            W.QMessageBox.warning(self,'Cannot change void rules',str(exc))
+
+    def _add_cell(self,name,box):
+        cell=W.QWidget()
+        layout=W.QVBoxLayout(cell)
+        layout.setContentsMargins(0,0,0,0)
+        layout.setSpacing(3)
+        layout.addWidget(qlabel(name))
+        layout.addWidget(box)
+        cell.setFixedWidth(self.cell_width)
+        box.valueChanged.connect(self._recompute)
+        self.grid.addWidget(cell)
+
+    def _append_threshold(self,value):
+        box=hex_spin(1,0xFF,value)
+        box.setToolTip('First level index entering the next void destination group. '
+                       'Thresholds must be sorted; repeated values are allowed.')
+        self.threshold_boxes.append(box)
+        self._add_cell(f'Threshold {len(self.threshold_boxes)}',box)
+
+    def _pop_threshold(self):
+        self.threshold_boxes.pop()
+        item=self.grid.takeAt(self.grid.count()-1)
+        cell=item.widget()
+        cell.hide()
+        cell.setParent(None)
+        cell.deleteLater()
+        self.grid.invalidate()
+
+    def add_threshold(self):
+        if len(self.threshold_boxes)<MAX_THRESHOLDS:
+            self._append_threshold(0xFF)
+            self._recompute()
+
+    def remove_threshold(self):
+        if len(self.threshold_boxes)>1:
+            self._pop_threshold()
+            self._recompute()
+
     def reload(self,*args):
+        self.mode.setEnabled(False)
         if self.host.document is None:
+            self.direct_panel.setEnabled(False)
             self.write_button.setEnabled(False)
             return
         try:
+            direct=self.host.document.void_mode()=='direct'
+            self._loading=True
+            try:
+                self.mode.setCurrentIndex(int(direct))
+                self.threshold_panel.setVisible(not direct)
+                self.direct_panel.setVisible(direct)
+                self.direct_panel.setEnabled(True)
+                if direct:
+                    for box,target in zip(self.direct_boxes,self.host.document.void_destinations()):
+                        while box.count()>29:box.removeItem(29)
+                        if target>28:box.addItem(f'[${target:02X}] Undefined level',target)
+                        box.setCurrentIndex(box.findData(target))
+            finally:
+                self._loading=False
+            self.mode.setEnabled(True)
+            if direct:return
             thresholds,base=self.host.document.warp_settings()
+            if 0 in thresholds:
+                raise EditError('ROM contains a zero-valued void threshold')
         except EditError as exc:
             self.message.setText(str(exc))
             self.message.setVisible(True)
@@ -103,6 +211,10 @@ class GameDataPanel(W.QWidget):
             return
         self._loading=True
         try:
+            while len(self.threshold_boxes)>len(thresholds):
+                self._pop_threshold()
+            while len(self.threshold_boxes)<len(thresholds):
+                self._append_threshold(thresholds[len(self.threshold_boxes)])
             for box,value in zip(self.threshold_boxes,thresholds):
                 box.setValue(value)
             self.offset.setValue(base)
@@ -112,9 +224,11 @@ class GameDataPanel(W.QWidget):
 
     def _recompute(self,*args):
         if self._loading:return
+        self.add_button.setEnabled(len(self.threshold_boxes)<MAX_THRESHOLDS)
+        self.remove_button.setEnabled(len(self.threshold_boxes)>1)
         thresholds=tuple(box.value() for box in self.threshold_boxes)
         base=self.offset.value()
-        lines=format_ranges_aligned(thresholds,base,[name for name,_ in LEVELS[:21]])
+        lines=format_ranges_aligned(thresholds,base,[name for name,_ in LEVELS])
         self.preview.setText('\n'.join(lines))
         self.message.setVisible(False)
         try:
@@ -124,7 +238,9 @@ class GameDataPanel(W.QWidget):
             return
         try:
             if self.host.document is not None:
-                self.host.document.warp_settings()  # Validate the target ROM instructions.
+                current,_=self.host.document.warp_settings()  # Validate the target ROM instructions.
+                if 0 in current:
+                    raise EditError('ROM contains a zero-valued void threshold')
         except EditError as exc:
             self.message.setText('Void-rule editing unavailable: '+str(exc))
             self.message.setVisible(True)
@@ -150,8 +266,8 @@ class GameDataPanel(W.QWidget):
                          'Continue anyway?')
             else:
                 title='Confirm void rules edit'
-                description='\n'.join(format_ranges(thresholds,base,[name for name,_ in LEVELS[:21]]))
-                message=('This will update the seven void thresholds and destination offset.\n\n'
+                description='\n'.join(format_ranges(thresholds,base,[name for name,_ in LEVELS]))
+                message=('This will update the void thresholds and destination offset.\n\n'
                          +description+'\n\nContinue? (Undo is available.)')
             reply=W.QMessageBox.question(self,title,message,
                 W.QMessageBox.StandardButton.Yes|W.QMessageBox.StandardButton.No,
@@ -249,7 +365,8 @@ class AllocationPanel(W.QWidget):
             'Active list data (including terminators): '
             + '   ·   '.join(f'{name.title()} {totals[name][0]:,} B '
                            f'/ {totals[name][1]:,} records'
-                           for name in ('egg','event','enemy')))
+                           for name in ('egg','event','enemy')) +
+            f'   ·   Boss code reserve: {report["boss_patch_bytes"]} B')
         for bar,label,pool in zip(self.pool_bars,self.pool_labels,report['pools']):
             used=pool['total']-pool['available']
             bar.setRange(0,pool['total'])

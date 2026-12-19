@@ -9,7 +9,7 @@ from pfox.rom.structure_library import bank_for_level
 from pfox.rom.overlays import parse_level, egg_tiles_for_level, warp_pipe_entrances, EVENT_TYPES, EGG_TYPES
 from pfox.gui.qt_graphics import pil_pixmap
 from pfox.support.egg_render_geometry import egg_sprite_top_left
-from pfox.support.void_geometry import void_metatile_cells, mark_void_tiles, void_thumbnail
+from pfox.support.void_geometry import void_metatile_cells, mark_void_tiles, void_thumbnail, VOID_PURPLE, VOID_SELECTED
 from pfox.support.gui_geometry import snap_for_tool
 from pfox.support.boss_artwork import BOSS_MARKER_Y, boss_art_origin, snap_boss_marker
 from pfox.support.level_screen_gallery import present_screen_counts, screen_palette_ids
@@ -25,7 +25,7 @@ from pfox.support.event_artwork import (
 
 
 
-from pfox.gui.ui_widgets import EventParameterSpin, hex_spin, qlabel, section_label, scene_text, palette_icon, ResponsiveBrushGrid, CompactObjectGrid, ArtworkPreview, PixelView
+from pfox.gui.ui_widgets import AlignedXSpin, EventParameterSpin, hex_spin, qlabel, section_label, scene_text, palette_icon, ResponsiveBrushGrid, CompactObjectGrid, ArtworkPreview, PixelView
 
 EVENT_BORDER_COLOUR = '#7AD1CF'
 EVENT_SELECTED_COLOUR = '#FFE04D'
@@ -232,7 +232,7 @@ class LevelPanel(W.QWidget):
         h.addWidget(self.event_grid)
         v.addWidget(g)
 
-        g=flexible_group('Bosses · experimental')
+        g=flexible_group('Bosses')
         h=W.QVBoxLayout(g)
         h.setSizeConstraint(W.QLayout.SizeConstraint.SetNoConstraint)
         h.setContentsMargins(6,7,6,6)
@@ -298,10 +298,12 @@ class LevelPanel(W.QWidget):
         iv.addWidget(self.info,2)
         fields=W.QGroupBox('Edit selected placement')
         form=W.QFormLayout(fields)
-        self.edit_x=hex_spin(0,0xFFFF)
+        self.edit_x=AlignedXSpin()
         self.edit_y=W.QSpinBox();self.edit_y.setRange(0,671)
         self.edit_type=hex_spin()
         self.edit_trigger=hex_spin(0,0xFFFF)
+        self.edit_trigger.setReadOnly(True)
+        self.edit_trigger.setButtonSymbols(W.QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.edit_param=EventParameterSpin()
         form.addRow('World X',self.edit_x)
         form.addRow('Atlas Y',self.edit_y)
@@ -311,6 +313,7 @@ class LevelPanel(W.QWidget):
         self.param_label=W.QLabel('Event byte 7')
         form.addRow(self.param_label,self.edit_param)
         self.edit_type.valueChanged.connect(self._update_event_parameter)
+        self.edit_x.valueChanged.connect(self._update_trigger_preview)
         iv.addWidget(fields)
         self.apply_button=W.QPushButton('Apply record changes')
         self.apply_button.clicked.connect(self.apply_record)
@@ -440,7 +443,7 @@ class LevelPanel(W.QWidget):
             return
         if self.tool=='Screen' and not self._screen_control_held():
             return
-        snapx,snapy=snap_for_tool(self.tool,x,y)
+        snapx,snapy=snap_for_tool(self.tool,x,y, event_type=self.event_box.currentData() if self.tool=='Event' else None)
         scene=self.canvas.scene()
         if self.tool=='Boss':
             self._draw_boss_ghost(scene, x, y)
@@ -1065,11 +1068,12 @@ class LevelPanel(W.QWidget):
                 it=scene_text(scene,x+.5,y+1,f'{rec.type_id:02X}',color='#9EE7E5',size=8)
                 self._attach(it,rec)
             elif rec.category=='Void entrance':
-                # The screen pixmaps already mark each $19 cell. Keep an
-                # invisible hit target so entrances can still be inspected.
-                box=scene.addRect(x,y,32,16,G.QPen(C.Qt.PenStyle.NoPen),
-                                  G.QBrush(G.QColor(0,0,0,1)))
-                box.setZValue(20);self._attach(box,rec)
+                chosen=self.selected is not None and (self.selected.category,self.selected.ordinal)==(rec.category,rec.ordinal)
+                pen=G.QPen(G.QColor(VOID_SELECTED),2) if chosen else (
+                    G.QPen(G.QColor(*VOID_PURPLE),1.5) if rec.type_id==0x87 else G.QPen(C.Qt.PenStyle.NoPen))
+                box=scene.addRect(x,y,32,16,pen,G.QBrush(G.QColor(0,0,0,1)))
+                box.setZValue(2);self._attach(box,rec)
+                box.setData(2,rec.type_id)
             elif rec.category=='Warp exit':
                 chosen=self.selected is not None and (self.selected.category,self.selected.ordinal)==(rec.category,rec.ordinal)
                 pen=self._warp_pen(chosen)
@@ -1112,7 +1116,7 @@ class LevelPanel(W.QWidget):
             if rec:self._attach(line,rec)
         if y is None:
             if rec:
-                t=scene_text(scene,x+3,9,f'Egg {egg_id:X} (Y?)',color='#FF9D9F',size=8)
+                t=scene_text(scene,x+3,9,f'Egg (${egg_id:02X})',color='#FF9D9F',size=8)
                 self._attach(t,rec)
             return
         egg_selected=(self.selected is not None and self.selected.category=='Egg'
@@ -1263,7 +1267,8 @@ class LevelPanel(W.QWidget):
             if band is None:return
             point=(rec.x,atlas_spawn_y(self.level,band))
         else:
-            point=drag_position(x,y,drag['offset'],limit,boss_type=drag['boss_type'])
+            point=drag_position(x,y,drag['offset'],limit,boss_type=drag['boss_type'],
+                                event_type=rec.type_id if rec.category=='Event' else None)
             if point is None:return
         drag['position']=point
         if drag['guide'] is not None:
@@ -1300,7 +1305,8 @@ class LevelPanel(W.QWidget):
             except EditError as exc:
                 W.QMessageBox.warning(self,'Cannot move Fox spawn',str(exc))
             return
-        point=drag_position(x,y,drag['offset'],limit,boss_type=drag['boss_type'])
+        point=drag_position(x,y,drag['offset'],limit,boss_type=drag['boss_type'],
+                                event_type=rec.type_id if rec.category=='Event' else None)
         self._cancel_object_drag()
         if point is None or point==(rec.x,rec.y):return
         kind='enemy' if rec.category=='Enemy' else 'event'
@@ -1346,7 +1352,7 @@ class LevelPanel(W.QWidget):
             except (EditError,ValueError,IndexError) as exc:
                 W.QMessageBox.warning(self,'Cannot paint screen',str(exc))
             return
-        tx,ty=snap_for_tool(self.tool,x,y)
+        tx,ty=snap_for_tool(self.tool,x,y, event_type=self.event_box.currentData() if self.tool=='Event' else None)
         try:
             if self.tool=='Enemy':
                 self.host.perform_edit('place_enemy',self.level,tx,ty,self.enemy_box.currentData())
@@ -1372,12 +1378,20 @@ class LevelPanel(W.QWidget):
         if (event.type()==C.QEvent.Type.KeyPress
                 and event.key() in (C.Qt.Key.Key_Return,C.Qt.Key.Key_Enter)
                 and (watched in self._record_fields or watched in self._record_inputs)):
+            if not self.edit_x.hasAcceptableInput() and self.edit_x.isEnabled():
+                return True
             # Read the value being typed before applying the record edit.
             for field in self._record_fields:
                 field.interpretText()
             self.apply_record()
             return True
         return super().eventFilter(watched,event)
+
+    def _update_trigger_preview(self):
+        rec=self.selected
+        if rec is not None and rec.category=='Event' and rec.trigger_x is not None:
+            trigger=shifted_event_trigger(rec.trigger_x,self.edit_x.value()-rec.x)
+            self.edit_trigger.setValue(trigger if trigger is not None else rec.trigger_x)
 
     def _update_event_parameter(self):
         staircase=(self.selected is not None and self.selected.category=='Event'
@@ -1442,6 +1456,9 @@ class LevelPanel(W.QWidget):
                 it.setPen(G.QPen(G.QColor('#FF56CB' if chosen else '#A776DD'),
                                  (2.0 if chosen else 1.25) if is_sprite_border
                                  else (2.5 if chosen else 2.0)))
+            elif data[1]=='Void entrance':
+                it.setPen(G.QPen(G.QColor(VOID_SELECTED),2) if chosen else (
+                    G.QPen(G.QColor(*VOID_PURPLE),1.5) if it.data(2)==0x87 else G.QPen(C.Qt.PenStyle.NoPen)))
             elif data[1]=='Egg':
                 it.setPen(G.QPen(G.QColor(EVENT_SELECTED_COLOUR if chosen else '#EF6D70'),
                                  2.5 if chosen else 1.5))
@@ -1487,6 +1504,9 @@ class LevelPanel(W.QWidget):
                 W.QMessageBox.warning(self,'Cannot change Fox spawn',str(exc))
             return
         kind={'Enemy':'enemy','Egg':'egg','Event':'event'}.get(rec.category)
+        if self.edit_x.value() & 15:
+            W.QMessageBox.warning(self,'Cannot edit record','World X must be a multiple of $10.')
+            return
         if rec.category=='Warp exit':
             try:
                 self.host.perform_edit('edit_warp_exit',self.level,rec.ordinal,
@@ -1497,6 +1517,12 @@ class LevelPanel(W.QWidget):
             return
         if not kind:return
         x=self.edit_x.value()
+        trigger=None
+        if kind=='event' and rec.trigger_x is not None:
+            trigger=shifted_event_trigger(rec.trigger_x,x-rec.x)
+            if trigger is None:
+                W.QMessageBox.warning(self,'Cannot edit record','The trigger position would leave the valid coordinate range.')
+                return
         y=self.edit_y.value() if rec.category!='Egg' and rec.y is not None else None
         type_id=self.edit_type.value()
         if kind=='enemy' and type_id in BOSS_MARKER_Y:
@@ -1504,7 +1530,7 @@ class LevelPanel(W.QWidget):
         try:
             self.host.perform_edit('move_object',kind,self.level,rec.ordinal,x,y,
                  type_id=type_id,
-                 trigger_x=(self.edit_trigger.value() if rec.category=='Event' else None),
+                 trigger_x=trigger,
                  param=(self.edit_param.value() if rec.category=='Event' else None))
             self.selected=None
         except EditError as exc:

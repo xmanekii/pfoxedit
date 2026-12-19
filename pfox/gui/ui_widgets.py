@@ -40,6 +40,28 @@ class EventParameterSpin(W.QSpinBox):
         return super().fixup(text)
 
 
+class AlignedXSpin(W.QSpinBox):
+    def __init__(self):
+        super().__init__()
+        self.setRange(0, 0xFFF0)
+        self.setDisplayIntegerBase(16)
+        self.setPrefix('$')
+        self.setSingleStep(16)
+        self.setMinimumWidth(75)
+
+    def validate(self, text, pos):
+        state, text, pos = super().validate(text, pos)
+        if state == G.QValidator.State.Acceptable and self.valueFromText(text) & 15:
+            state = G.QValidator.State.Intermediate
+        return state, text, pos
+
+    def fixup(self, text):
+        return self.prefix() + self.textFromValue(self.value())
+
+    def stepBy(self, steps):
+        self.setValue((self.value() // 16 + steps) * 16)
+
+
 def hex_spin(low=0,high=255,value=0):
     box=W.QSpinBox()
     box.setRange(low,high)
@@ -524,3 +546,62 @@ class PixelView(W.QGraphicsView):
             return
         super().wheelEvent(event)
 
+
+
+class CompactFlowLayout(W.QLayout):
+    """Left-aligned fixed-size cells, wrapping to the available width."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._items=[]
+        self.setContentsMargins(0,0,0,0)
+        self.setSpacing(8)
+
+    def addItem(self,item):
+        self._items.append(item)
+        self.invalidate()
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self,index):
+        return self._items[index] if 0 <= index < self.count() else None
+
+    def takeAt(self,index):
+        return self._items.pop(index) if 0 <= index < self.count() else None
+
+    def expandingDirections(self):
+        return C.Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self,width):
+        return self._arrange(C.QRect(0,0,width,0),False)
+
+    def minimumSize(self):
+        size=C.QSize(0,0)
+        for item in self._items:
+            size=size.expandedTo(item.minimumSize())
+        return size
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def setGeometry(self,rect):
+        super().setGeometry(rect)
+        self._arrange(rect,True)
+
+    def _arrange(self,rect,apply):
+        x,y=rect.x(),rect.y()
+        row_height=0
+        for item in self._items:
+            size=item.sizeHint()
+            if x>rect.x() and x+size.width()>rect.x()+rect.width():
+                x=rect.x()
+                y+=row_height+self.spacing()
+                row_height=0
+            if apply:
+                item.setGeometry(C.QRect(C.QPoint(x,y),size))
+            x+=size.width()+self.spacing()
+            row_height=max(row_height,size.height())
+        return y-rect.y()+row_height

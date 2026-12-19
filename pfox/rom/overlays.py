@@ -74,9 +74,8 @@ def warp_layout_for_stage(rom: bytes, stage_index: int) -> int:
     The offset is editable in Game Data, so it must not be hardcoded to $15.
     The ROM comparison loop stops at the first threshold not yet reached.
     """
-    from pfox.rom.warp_logic import read_warp_settings, destination
-    thresholds,base=read_warp_settings(rom)
-    return destination(stage_index,thresholds,base)
+    from pfox.rom.warp_logic import read_destinations
+    return read_destinations(rom)[stage_index]
 
 
 def warp_exit_targets(rom: bytes, warp_level: int) -> list[int]:
@@ -228,35 +227,27 @@ def _read_initial_fox_spawn(rom: bytes, level: int) -> Record:
 
 
 def _find_hidden_warp_entrances(model) -> list[Record]:
-    """Find pairs of adjacent metatile $19 in normal stage terrain.
-
-    There are eight known hidden entrances across the original stages.
-    Pairing is done in world coordinates so adjacent section boundaries
-    cannot accidentally split an entrance.
-    """
-    if model.current_level >= 0x15:
-        return []
+    """Find valid closed and pre-opened entrances in world coordinates."""
+    from pfox.support.void_geometry import level_void_cells, valid_void_pairs, level_preopened_void_pairs
     desc=model.descriptors[model.current_level]
-    found=set()
-    for section in range(desc.guard_start):  # include real END, not spare/guard
-        for band in range(3):
-            meta=model.get_screen(desc,section,band).meta
-            for row in range(14):
-                for col in range(16):
-                    if meta[row][col] == 0x19:
-                        found.add((section*256+col*16, band*224+row*16))
-    starts=sorted((x,y) for x,y in found
-                  if (x+16,y) in found and (x-16,y) not in found)
+    starts=[(x,y,0x19) for x,y in valid_void_pairs(level_void_cells(model,model.current_level))]
+    starts.extend((x,y,0x87) for x,y in level_preopened_void_pairs(model,model.current_level))
     result=[]
-    for ordinal,(x,y) in enumerate(starts):
+    for ordinal,(x,y,tile) in enumerate(sorted(starts)):
+        right_tile=0x88 if tile==0x87 else 0x19
         left=model.resolve(desc,model.path_at(desc,x,y,6))
         right=model.resolve(desc,model.path_at(desc,x+16,y,6))
-        meta_addr=model.metatile_table+0x19*8
+        meta_addr=model.metatile_table+tile*8
         raw_definition=model.read_bank(meta_addr,8)
         target=warp_layout_for_stage(model.rom, model.current_level)
-        from pfox.rom.warp_logic import read_warp_settings, destination_name
-        thresholds,warp_base=read_warp_settings(model.rom)
-        name=f'Void entrance → {destination_name(target)} [${target:02X}]'
+        from pfox.rom.warp_logic import read_warp_settings, destination_name, mapping_mode
+        if mapping_mode(model.rom)=="direct":
+            rule_details=f"Direct destination entry: ROM ${0x2CA7B+model.current_level:05X}\n"
+        else:
+            thresholds,warp_base=read_warp_settings(model.rom)
+            rule_details=(f'Void selection thresholds: ROM $2CA7B ({bytes(thresholds).hex(" ").upper()})\n'
+                          f'Destination index offset: ${warp_base:02X} (ROM $2CA6C)\n')
+        name=f'{"Pre-opened void" if tile==0x87 else "Void entrance"} → {destination_name(target)} [${target:02X}]'
         if 0x15 <= target <= 0x1C:
             targets=warp_exit_targets(model.rom,target)
             exit_names=', '.join(normal_stage_label(v) for v in targets)
@@ -274,18 +265,17 @@ def _find_hidden_warp_entrances(model) -> list[Record]:
         details=(f'{name}\n\n'
                  +destination_details+
                  f'Destination level index: {hx(target)} (RAM $C020 when entered)\n'
-                 f'Void selection thresholds: ROM $2CA7B ({bytes(thresholds).hex(" ").upper()})\n'
-                 f'Destination index offset: ${warp_base:02X} (ROM $2CA6C)\n'
+                 +rule_details+
                  f'Atlas top-left: X={x} = {hx(x,4)}, Y={y}\n'
                  f'Footprint: 32 × 16 atlas pixels\n'
                  f'First metatile reference: ROM {hx(left["physical"],5)} '
-                 f'(CPU {hx(left["cpu"],4)}), value $19\n'
+                 f'(CPU {hx(left["cpu"],4)}), value ${tile:02X}\n'
                  f'Second metatile reference: ROM {hx(right["physical"],5)} '
-                 f'(CPU {hx(right["cpu"],4)}), value $19\n'
-                 f'Shared definition: bank {hx(model.bank)} CPU {hx(meta_addr,4)} '
+                 f'(CPU {hx(right["cpu"],4)}), value ${right_tile:02X}\n'
+                 f'Left metatile definition: bank {hx(model.bank)} CPU {hx(meta_addr,4)} '
                  f'(ROM {hx(model.physical(meta_addr),5)})\n'
-                 f'Shared definition bytes: {raw_definition.hex(" ").upper()}')
-        result.append(Record('Void entrance',ordinal,x,y,0x19,name,
+                 f'Left definition bytes: {raw_definition.hex(" ").upper()}')
+        result.append(Record('Void entrance',ordinal,x,y,tile,name,
                              left['physical'],left['raw'],details))
     return result
 

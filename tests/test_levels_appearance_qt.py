@@ -89,27 +89,31 @@ def test_preferences_immediate_toggles_and_restore_defaults(qt_window,monkeypatc
     p=w.level_panel
     assert w.appearance['screen_grid']
     assert w.appearance['event_sprites']
-    assert not w.appearance['aligned_egg_lines_only']
-    assert w.appearance['event_trigger_lines']
+    assert w.appearance['aligned_egg_lines_only']
+    assert not w.appearance['event_trigger_lines']
     assert p.show_objects.isChecked()
     dialog=w.create_appearance_dialog()
     try:
         checks={c.text():c for c in dialog.findChildren(W.QCheckBox)}
-        assert len(checks)==4
+        assert len(checks)==5
+        assert checks['Show void destination text in PNG export'].isChecked()
+        checks['Show void destination text in PNG export'].setChecked(False)
         checks['Show screen grid'].setChecked(False)
         checks['Draw event object sprites'].setChecked(False)
-        checks['Only show egg-content lines for aligned eggs'].setChecked(True)
-        checks['Draw object trigger lines'].setChecked(False)
+        checks['Only show egg-content lines for aligned eggs & unassigned contents'].setChecked(False)
+        checks['Draw object trigger lines'].setChecked(True)
         assert w.appearance == {
             'screen_grid':False, 'event_sprites':False,
-            'aligned_egg_lines_only':True, 'event_trigger_lines':False,
+            'aligned_egg_lines_only':False, 'event_trigger_lines':True,
+            'void_destination_text':False,
         }
         assert p.show_objects.isChecked()
         reset=next(b for b in dialog.findChildren(W.QPushButton) if b.text()=='Restore defaults')
         reset.click()
         assert w.appearance == {
             'screen_grid':True, 'event_sprites':True,
-            'aligned_egg_lines_only':False, 'event_trigger_lines':True,
+            'aligned_egg_lines_only':True, 'event_trigger_lines':False,
+            'void_destination_text':True,
         }
     finally:
         dialog.close()
@@ -129,3 +133,10 @@ def test_single_egg_guides_can_hide_without_hiding_egg_sprite(qt_window,monkeypa
         draw.reset_mock()
         p._draw_overlays(p.canvas.scene(),[rec],p.current_model)
         assert [call.kwargs['draw_line'] for call in draw.call_args_list] == [True,False]
+
+        p._terrain_eggs={}
+        draw.reset_mock()
+        p._draw_overlays(p.canvas.scene(),[rec],p.current_model)
+        assert draw.call_count==1
+        assert draw.call_args.args[2] is None
+        assert draw.call_args.kwargs['draw_line'] is True

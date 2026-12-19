@@ -19,15 +19,15 @@ def test_exact_original_code_and_threshold_mapping():
     assert thresholds==(1,2,4,5,8,11,16)
     assert base==0x15
     assert [destination(i,thresholds,base) for i in (0,1,2,4,5,8,11,16,20)]==list(range(0x15,0x1D)) +[0x1C]
-    assert level_ranges(thresholds,base)[-1].end==20
-    text=format_ranges(thresholds,base,[name for name,_ in LEVELS[:21]])
+    assert level_ranges(thresholds,base)[-1].end==28
+    text=format_ranges(thresholds,base,[name for name,_ in LEVELS])
     assert '1-1' in text[0] and 'Warp 1 ($15)' in text[0]
-    assert '7-3' in text[-1] and 'Warp 8 ($1C)' in text[-1]
+    assert 'Warp 8' in text[-1] and 'Warp 8 ($1C)' in text[-1]
 
 
-def test_seven_thresholds_are_ordered_and_in_byte_range():
-    with pytest.raises(WarpLogicError,match='Exactly seven'):
-        validate_settings((1,2),0x15)
+def test_thresholds_are_ordered_and_in_byte_range():
+    with pytest.raises(WarpLogicError,match='Between 1 and 28'):
+        validate_settings((),0x15)
     with pytest.raises(WarpLogicError,match='ascending'):
         validate_settings((1,3,2,4,5,6,7),0x15)
     with pytest.raises(WarpLogicError,match='byte'):
@@ -90,7 +90,7 @@ def test_undefined_void_destinations_are_exported_and_undoable():
     doc=EditorDocument(ROM_BYTES)
     before=doc.build_rom()
     thresholds=(1,2,4,5,8,11,16)
-    assert undefined_destinations(thresholds,0x16)==tuple((i,0x1D) for i in range(16,21))
+    assert undefined_destinations(thresholds,0x16)==tuple((i,0x1D) for i in range(16,29))
     doc.update_warp_logic(thresholds,0x16)
     assert doc.warp_settings()==(thresholds,0x16)
     assert doc.undo() and doc.build_rom()==before
@@ -122,7 +122,7 @@ def test_void_inspector_uses_new_base_offset_not_original_constant():
 
 def test_normal_destination_preview_and_no_negative_warp_numbers():
     from pfox.rom.warp_logic import destination_name, destination_label
-    names=[name for name,_ in LEVELS[:21]]
+    names=[name for name,_ in LEVELS]
     thresholds=(1,2,4,5,8,11,16)
     # Base $11 produces a mixture of normal levels and warp layouts.
     assert destination_name(0x11)=='Level 6-3'
@@ -191,3 +191,76 @@ def test_invalid_undefined_destination_is_rejected_without_mutation():
         doc.update_warp_logic((1,2,4,5,8,11,16),0x16)
     assert doc.build_rom()==before
     assert not doc.undo_stack
+
+
+def test_variable_threshold_roundtrip(tmp_path):
+    doc=EditorDocument(ROM_BYTES)
+    original=doc.build_rom()
+    values=tuple(range(1,29))
+    doc.update_warp_logic(values,0)
+    expanded=doc.build_rom()
+    assert expanded[0x2CA60]==28
+    assert [destination(i,*doc.warp_settings()) for i in range(29)]==list(range(29))
+    assert doc.undo() and doc.build_rom()==original
+    assert doc.redo() and doc.build_rom()==expanded
+    path=tmp_path/'expanded.sms'
+    doc.save_rom(path)
+    reopened=EditorDocument.open(path)
+    assert reopened.warp_settings()==(values,0)
+    reopened.update_warp_logic((1,),0x15)
+    assert reopened.build_rom()[THRESHOLD_OFFSET+1:THRESHOLD_OFFSET+28]==b'\xff'*27
+    assert reopened.undo() and reopened.warp_settings()==(values,0)
+
+
+def test_threshold_expansion_checks_padding_and_limits():
+    rom=bytearray(ROM_BYTES)
+    rom[THRESHOLD_OFFSET+7]=0x42
+    doc=EditorDocument(bytes(rom))
+    before=doc.build_rom()
+    for values in ((),(0,),tuple(range(1,30)),(1,2,4,5,8,11,16,255)):
+        with pytest.raises(EditError):
+            doc.update_warp_logic(values,0x15)
+        assert doc.build_rom()==before and not doc.undo_stack
+
+
+def test_undefined_destination_only_in_warp_levels():
+    from pfox.rom.warp_logic import undefined_destinations
+    values=(0x15,)
+    assert destination(0x14,values,0x1C)==0x1C
+    assert undefined_destinations(values,0x1C)==tuple((i,0x1D) for i in range(0x15,0x1D))
+    with pytest.raises(WarpLogicError,match='undefined level'):
+        validate_settings(values,0x1C)
+
+
+def test_direct_mapping_roundtrip(tmp_path):
+    from pfox.rom.overlays import warp_layout_for_stage
+    doc=EditorDocument(ROM_BYTES)
+    doc.update_warp_logic((2,4),0x10)
+    before=doc.build_rom()
+    targets=doc.void_destinations()
+    doc.set_void_mode('direct')
+    assert doc.void_destinations()==targets
+    assert doc.undo() and doc.build_rom()==before
+    assert doc.redo() and doc.void_mode()=='direct'
+    targets=list(targets)
+    targets[0]=3
+    targets[21]=0
+    doc.update_direct_void_mapping(targets)
+    assert warp_layout_for_stage(doc.build_rom(),21)==0
+    path=tmp_path/'direct.sms'
+    doc.save_rom(path)
+    doc=EditorDocument.open(path)
+    assert doc.void_destinations()==tuple(targets)
+    doc.set_void_mode('threshold')
+    assert doc.warp_settings()==((1,2,4,5,8,11,16),21)
+    assert doc.undo() and doc.void_destinations()==tuple(targets)
+
+
+def test_direct_mapping_occupied_padding():
+    rom=bytearray(ROM_BYTES)
+    rom[THRESHOLD_OFFSET+28]=0
+    doc=EditorDocument(bytes(rom))
+    before=doc.build_rom()
+    with pytest.raises(EditError,match='occupied'):
+        doc.set_void_mode('direct')
+    assert doc.build_rom()==before

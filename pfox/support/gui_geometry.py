@@ -28,7 +28,8 @@ def thumbnail_letterbox(image:Image.Image,width:int,height:int,
     return out
 
 
-def snap_for_tool(tool:str,x:float,y:float) -> tuple[int,int]:
-    """Screens are 256×224. Placement tools use a 16-pixel grid."""
+def snap_for_tool(tool:str,x:float,y:float, *, event_type:int|None=None) -> tuple[int,int]:
+    """Screens are 256×224. Pistons use an 8-pixel vertical grid."""
     dx,dy=(256,224) if tool=='Screen' else (16,16)
+    if tool=='Event' and event_type in (0x40,0x42,0x46):dy=8
     return int(x)//dx*dx,int(y)//dy*dy

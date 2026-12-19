@@ -30,6 +30,8 @@ def void_metatile_cells(index, bank:int, kind:str, ident:int) -> tuple[tuple[int
 
 
 VOID_PURPLE=(183,107,250)
+VOID_RED=(255,64,64)
+VOID_SELECTED="#FFE04D"
 VOID_V_PURPLE=(227,174,255)
 VOID_V_SHADOW=(18,8,28)
 # A centred 9×7 pixel V, deliberately rendered without font antialiasing.
@@ -101,6 +103,24 @@ def level_void_cells(model, level):
                     if meta[row][col]==0x19:
                         result.append((section*256+col*16,band*224+row*16))
     return tuple(result)
+
+
+def level_preopened_void_pairs(model, level):
+    """Find $87/$88 pairs in atlas coordinates, including warp layouts."""
+    desc=model.descriptors[level]
+    left=set()
+    right=set()
+    for section in range(desc.guard_start):
+        for band in range(3):
+            meta=model.get_screen(desc,section,band).meta
+            for row in range(14):
+                for col in range(16):
+                    tile=meta[row][col]
+                    if tile in (0x87,0x88):
+                        (left if tile==0x87 else right).add(
+                            (section*256+col*16,band*224+row*16))
+    return tuple(sorted(((x,y) for x,y in left if (x+16,y) in right),
+                        key=lambda cell:(cell[1],cell[0])))
 
 
 def void_thumbnail(image, cells, width:int, height:int, *, fractional=False):

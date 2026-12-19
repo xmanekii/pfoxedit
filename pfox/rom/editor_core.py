@@ -18,12 +18,13 @@ from pfox.rom.boss_relocation import (
     install_relocation, supports_relocation,
 )
 from pfox.rom.boss_graphics import (
-    CODE_START as GRAPHICS_CODE_START, CODE_END as GRAPHICS_CODE_END,
-    has_graphics_restore, install_graphics_restore, needs_graphics_restore,
+    CODE_START as GRAPHICS_CODE_START,
+    has_graphics_restore,
 )
+from pfox.rom.patches import read_patch, patch_writes
 from pfox.support.fox_spawn import SPAWN_BAND_TABLE, SPAWN_BANDS
 from pfox.rom.warp_logic import (read_warp_settings, validate_settings, WarpLogicError,
-                        THRESHOLD_OFFSET, BASE_IMMEDIATE_OFFSET)
+                        THRESHOLD_OFFSET, BASE_IMMEDIATE_OFFSET, COUNT_IMMEDIATE_OFFSET)
 
 ROM_SIZE=0x40000
 POOL1=(0x6D46, 0x7B00)     # bank 1: known all-FF region (eggs + events)
@@ -319,18 +320,17 @@ class EditorDocument:
                 raise EditError(str(exc)) from exc
             relocation = True
         graphics_restore = has_graphics_restore(out)
-        if not graphics_restore and (relocation or any(
-                needs_graphics_restore(self._records('enemy', level))
-                for level in range(21))):
-            if any(slot.kind == 'enemy' and slot.start < GRAPHICS_CODE_END
-                   and slot.orig_end > GRAPHICS_CODE_START for slot in self.slots.values()):
-                raise EditError('A live enemy list overlaps the boss graphics restoration code range.')
-            try:
-                install_graphics_restore(out)
-            except ValueError as exc:
-                raise EditError(str(exc)) from exc
-            graphics_restore = True
-        bank4_pool = (POOL4[0], GRAPHICS_CODE_START) if graphics_restore else POOL4
+        bank4_pool = (POOL4[0], GRAPHICS_CODE_START if graphics_restore and relocation else
+                      CODE_START if relocation else POOL4[1])
+        if (graphics_restore or relocation) and any(
+                slot.kind == 'enemy' and slot.start < POOL4[1]
+                and slot.orig_end > bank4_pool[1] for slot in self.slots.values()):
+            raise EditError('A live enemy list overlaps reserved boss patch space.')
+        if graphics_restore and any(slot.kind == 'enemy' and
+                slot.start < CODE_START and slot.orig_end > GRAPHICS_CODE_START
+                for slot in self.slots.values()):
+            raise EditError('A live enemy list overlaps boss graphics restoration space.')
+        free_source = bytes(out)
         # Treat complete lists, including terminators, as occupied.
         reserved={'bank1':[], 'bank4':[]}
         for slot in self.slots.values():
@@ -338,6 +338,8 @@ class EditorDocument:
             start,end=bank4_pool if pool=='bank4' else POOL1
             if slot.start<end and slot.orig_end>start:
                 reserved[pool].append((slot.start,slot.orig_end))
+        if graphics_restore:
+            reserved['bank4'].append((GRAPHICS_CODE_START, CODE_START))
         allocated={'bank1':[], 'bank4':[]}
 
         def first_fit(pool, payload):
@@ -347,11 +349,11 @@ class EditorDocument:
                 stop=pos+len(payload)
                 if any(pos<hi and stop>lo for lo,hi in occupied):
                     continue
-                if self.original[pos:stop]!=b'\xFF'*len(payload):
+                if free_source[pos:stop]!=b'\xFF'*len(payload):
                     continue
                 allocated[pool].append((pos,stop))
                 return pos
-            nfree=sum(b==255 for b in self.original[start:end])
+            nfree=sum(b==255 for b in free_source[start:end])
             raise EditError(f'No contiguous room for {len(payload)} bytes in '
                             f'{pool} (only {nfree} original FF free bytes).')
 
@@ -416,6 +418,23 @@ class EditorDocument:
             return bytes(out)
         return self._rom_cache
 
+    def patch_value(self, name):
+        try:
+            return read_patch(self.build_rom(), name)
+        except ValueError as exc:
+            raise EditError(str(exc)) from exc
+
+    def set_patch(self, name, value):
+        rom = self.build_rom()
+        try:
+            writes = patch_writes(rom, name, value)
+        except ValueError as exc:
+            raise EditError(str(exc)) from exc
+        def apply():
+            for offset, data in writes:
+                self._write(offset, data)
+        self._transaction(apply)
+
     def repack_lists(self,kind:str):
         """Explicitly compact a contiguous placement-list group.
 
@@ -446,7 +465,10 @@ class EditorDocument:
         never to arbitrary FF runs elsewhere in the ROM.
         """
         rom=self.build_rom()
-        bank4_pool = (POOL4[0], GRAPHICS_CODE_START) if has_graphics_restore(rom) else POOL4
+        graphics_restore = has_graphics_restore(rom)
+        relocation = has_relocation(rom)
+        bank4_pool = (POOL4[0], GRAPHICS_CODE_START if graphics_restore and relocation else
+                      CODE_START if relocation else POOL4[1])
         rows=[]
         occupied={'bank1':[],'bank4':[]}
         for kind in ('egg','event','enemy'):
@@ -466,6 +488,8 @@ class EditorDocument:
                                  original_capacity=slot.capacity,
                                  moved=pos!=slot.start,
                                  reserve=(pool if start<=pos and pos+size<=end else None)))
+        if graphics_restore:
+            occupied['bank4'].append((GRAPHICS_CODE_START, CODE_START))
         pools=[]
         for name,(lo,hi) in [('bank1',POOL1),('bank4',bank4_pool)]:
             ranges=list(occupied[name])
@@ -485,7 +509,7 @@ class EditorDocument:
             for a,b in free_intervals:
                 run=None
                 for off in range(a,b):
-                    if self.original[off]==255:
+                    if rom[off]==255 and self.struct_edits.get(off, self.original[off])==255:
                         if run is None:run=off
                     elif run is not None:
                         spans.append((run,off));run=None
@@ -494,7 +518,8 @@ class EditorDocument:
                               available=sum(b-a for a,b in spans),
                               largest=max((b-a for a,b in spans),default=0),
                               spans=spans))
-        return dict(rows=rows,pools=pools)
+        return dict(rows=rows,pools=pools, boss_patch_bytes=
+                    (240 if relocation else 0)+(128 if graphics_restore else 0))
 
     def save_rom(self,path:Path|str)->dict:
         path=Path(path)
@@ -695,6 +720,47 @@ class EditorDocument:
         self._transaction(lambda:self._set_records('event',level,self._records('event',level)+[rec]))
         return rec
 
+    def void_mode(self):
+        from pfox.rom.warp_logic import mapping_mode
+        try:
+            return mapping_mode(self.build_rom())
+        except WarpLogicError as exc:
+            raise EditError(str(exc)) from exc
+
+    def void_destinations(self):
+        from pfox.rom.warp_logic import read_destinations
+        try:
+            return read_destinations(self.build_rom())
+        except WarpLogicError as exc:
+            raise EditError(str(exc)) from exc
+
+    def set_void_mode(self, mode):
+        from pfox.rom.warp_logic import (CODE_START, DIRECT_CODE, ORIGINAL_CODE,
+            DEFAULT_THRESHOLDS, LEVEL_COUNT)
+        current=self.void_mode()
+        if mode not in ('direct','threshold'):
+            raise EditError('Unknown void mapping mode')
+        if current==mode:return
+        if mode=='direct':
+            old,_=self.warp_settings()
+            rom=self.build_rom()
+            if any(b!=255 for b in rom[THRESHOLD_OFFSET+len(old):THRESHOLD_OFFSET+LEVEL_COUNT]):
+                raise EditError('Direct void mapping expansion space is occupied')
+            code,table=DIRECT_CODE,bytes(self.void_destinations())
+        else:
+            code,table=ORIGINAL_CODE,bytes(DEFAULT_THRESHOLDS).ljust(LEVEL_COUNT,b'\xff')
+        def apply():
+            self._write(CODE_START,code)
+            self._write(THRESHOLD_OFFSET,table)
+        self._transaction(apply)
+
+    def update_direct_void_mapping(self, targets):
+        from pfox.rom.warp_logic import LEVEL_COUNT
+        targets=tuple(targets)
+        if self.void_mode()!='direct' or len(targets)!=LEVEL_COUNT or any(not isinstance(t,int) or not 0<=t<=255 for t in targets):
+            raise EditError('Invalid direct void mapping')
+        self._transaction(lambda:self._write(THRESHOLD_OFFSET,bytes(targets)))
+
     def warp_settings(self) -> tuple[tuple[int,...],int]:
         """Read current void-selection settings, including unexported changes."""
         try:
@@ -703,7 +769,7 @@ class EditorDocument:
             raise EditError(str(exc)) from exc
 
     def update_warp_logic(self,thresholds,base):
-        """Change seven ROM threshold bytes and the immediate ADD base.
+        """Change the ROM threshold count, list and immediate ADD base.
 
         The ROM's fixed code loops in increasing threshold order. It may
         select an ordinary stage ($00-$14), a warp layout ($15-$1C), or
@@ -711,12 +777,18 @@ class EditorDocument:
         standard undo/redo transaction and ROM checksum path.
         """
         try:
-            read_warp_settings(self.build_rom())  # verifies instructions
+            rom=self.build_rom()
+            old,_=read_warp_settings(rom)  # verifies instructions
             thresholds,base=validate_settings(thresholds,base,allow_undefined=True)
+            if len(thresholds)>len(old):
+                extra=rom[THRESHOLD_OFFSET+len(old):THRESHOLD_OFFSET+len(thresholds)]
+                if any(b!=0xFF for b in extra):
+                    raise WarpLogicError('Void threshold expansion space is occupied')
         except WarpLogicError as exc:
             raise EditError(str(exc)) from exc
         def apply():
-            self._write(THRESHOLD_OFFSET,bytes(thresholds))
+            self._write(COUNT_IMMEDIATE_OFFSET,bytes([len(thresholds)]))
+            self._write(THRESHOLD_OFFSET,bytes(thresholds)+b'\xff'*max(0,len(old)-len(thresholds)))
             self._write(BASE_IMMEDIATE_OFFSET,bytes([base]))
         self._transaction(apply)
 

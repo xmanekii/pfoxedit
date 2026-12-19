@@ -36,8 +36,8 @@ def test_shared_bosses_reopen_with_independent_x_and_reserved_code(rom, tmp_path
     assert boss_x(doc, 14, 0x11) == 0x1100
     move_boss(doc, 14, 0x11, 0x1000)
     report = doc.allocation_report()
-    assert report['pools'][1]['end'] == GRAPHICS_CODE_START
-    assert has_graphics_restore(doc.build_rom())
+    assert report['pools'][1]['end'] == CODE_START
+    assert not has_graphics_restore(doc.build_rom())
     assert all(row['end'] <= CODE_START or row['start'] >= CODE_END
                for row in report['rows'] if row['kind'] == 'enemy')
 
@@ -76,23 +76,23 @@ def test_occupied_code_area_refuses_boss_move_without_mutation(rom):
     assert not doc.dirty
 
 
-def test_previous_relocation_export_gains_graphics_restore(rom):
+def test_previous_relocation_export_preserves_disabled_graphics_restore(rom):
     previous = bytearray(rom)
     previous[0x1267E:0x12680] = b'\x10\xC1'
     install_relocation(previous)
     doc = EditorDocument(previous)
     patched = doc.build_rom()
-    assert has_graphics_restore(patched)
+    assert not has_graphics_restore(patched)
     assert patched[CODE_START:CODE_END] == previous[CODE_START:CODE_END]
     assert boss_x(doc, 2, 0x11) == 0x10C0
     assert EditorDocument(patched).build_rom() == patched
 
 
-def test_normal_enemy_after_stock_boss_enables_graphics_restore(rom):
+def test_normal_enemy_after_stock_boss_does_not_enable_graphics_restore(rom):
     doc = EditorDocument(rom)
     doc.place_enemy(2, 0x1150, 170, 1)
     patched = doc.build_rom()
-    assert has_graphics_restore(patched)
+    assert not has_graphics_restore(patched)
     assert not has_relocation(patched)
     assert boss_x(doc, 2, 0x11) == 0x1100
     assert doc.undo()

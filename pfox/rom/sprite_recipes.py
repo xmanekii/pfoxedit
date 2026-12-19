@@ -111,3 +111,20 @@ class SpriteTiles:
                 tile=tile.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
             image.alpha_composite(tile,(p['col']*8,p['row']*8))
         return image
+
+
+def character_preview_recipe(rom, recipes, kind, ident, recipe):
+    """Use starting-character artwork, retaining the placement-specific anchor."""
+    if not (kind == 'fox' and ident is None or kind == 'egg' and ident == 5):
+        return recipe
+    from pfox.rom.patches import read_patch
+    try:
+        character = read_patch(rom, 'character')
+    except ValueError:
+        return recipe
+    if not character or recipe is None:
+        return recipe
+    artwork = recipes.get(('fox', 'hippo', 'monkey', 'tiger')[character])
+    if artwork is None:
+        return recipe
+    return dict(artwork, anchor_x=recipe['anchor_x'], anchor_y=recipe['anchor_y'])

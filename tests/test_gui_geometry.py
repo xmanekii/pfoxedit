@@ -34,3 +34,11 @@ def test_sprite_snapping():
     assert snap_for_tool('Event',32,222)==(32,208)
     assert snap_for_tool('Egg',400,500)==(400,496)
     assert snap_for_tool('Screen',544,609)==(512,448)
+
+
+def test_piston_vertical_half_metatile_snap():
+    for ident in (0x40, 0x42, 0x46):
+        assert snap_for_tool('Event', 39, 219, event_type=ident) == (32, 216)
+        assert snap_for_tool('Event', 39, 211, event_type=ident) == (32, 208)
+    assert snap_for_tool('Event', 39, 219, event_type=0x20) == (32, 208)
+    assert snap_for_tool('Enemy', 39, 219, event_type=0x40) == (32, 208)

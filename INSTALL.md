@@ -1,6 +1,6 @@
 # Installation and usage (Arch Linux, Debian, Windows)
 
-pfoxedit v1.0.0 runs directly from source. Setup uses a Python **virtual environment** in the extracted project directory, with dependencies installed from the existing `requirements.txt`.
+pfoxedit v1.2.0 runs directly from source. Setup uses a Python **virtual environment** in the extracted project directory, with dependencies installed from the existing `requirements.txt`.
 
 You need **Python 3.11 or newer** and your own **headerless 256 KiB Psycho Fox ROM** (`.sms` or `.bin`). The ROM is not included.
 
@@ -97,7 +97,7 @@ The application does **not** download or provide the game ROM.
 ## Open a ROM directly
 
 To skip the initial file picker, pass the ROM filename as the first positional
-argument after `pfoxedit.py` (there is no `--rom` option):
+argument after `pfoxedit.py`:
 
 ```sh
 .venv/bin/python pfoxedit.py "/path/to/Psycho Fox.sms"
